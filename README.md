@@ -203,6 +203,18 @@ hardware not listed are wanted, and a **failure** is worth more than a success.
 
 ## Known issues
 
+- The 595.91.07 guest handles CUDA prefetch hints on pinned managed
+  allocations without migrating pages to VRAM. Other driver versions
+  need separate verification.
+- Vulkan applications that import ordinary host allocations can fail
+  when the guest cannot register the memory. The optional
+  [staging layer](tools/vulkan-staging/README.md) lets FFmpeg use a copy.
+  Applications that require direct import may remain incompatible.
+- The guest refuses registrations that would convert the process break
+  heap into device memory. Applications can use dedicated mappings or
+  copy the data. A partial registration in another anonymous mapping
+  can still affect neighbouring pages.
+
 - **NVIDIA's own X driver (the DDX) cannot be used in the guest** — it asks
   about the *host's* physical displays. Ordinary desktops are unaffected.
 - **One rare crash is unexplained.** A GL client took a guest down once and has

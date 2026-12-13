@@ -1089,7 +1089,7 @@ space. U-15 (the layout oracle) stays closed, and `u3_u6_gate_test` still report
 |---|---|
 | `cuMemAllocManaged` / `cuMemFree` | work |
 | CPU and GPU access to the pointer | work, coherent, verified by value |
-| `cudaMemPrefetchAsync` (`UVM_MIGRATE`, 51) | fails `NV_ERR_INVALID_ADDRESS` |
+| `cudaMemPrefetchAsync` (`UVM_MIGRATE`, 51) | On 595.91.07 the guest reports unsupported migration for pinned fallback ranges. CUDA completes the hint without moving the pages. Other versions remain unverified. |
 | `cudaMemAdvise` preferred-location / accessed-by (42/43/46/47) | fail `NV_ERR_INVALID_ADDRESS` |
 | read duplication (44) | fails `NV_ERR_INVALID_ADDRESS` |
 | **oversubscription** | refused: `cuMemAllocManaged` past host RAM returns an error and a NULL pointer |
@@ -1101,10 +1101,13 @@ libcuda **tolerates** every one of them failing — an application that ignores 
 return value still gets correct data, because a managed allocation's data path
 issues no `UVM_MIGRATE` at all; GPU faults service it in-kernel.
 
-#### Two UVM commands are answered by the guest module, not forwarded
+#### Local UVM replies
 
-Both are scoped to ranges *this fd backed itself*, by exact containment — never
-blanket, and never for a range the module knows nothing about.
+The module answers only for ranges that this file descriptor backs in full.
+
+* On 595.91.07, `UVM_MIGRATE` returns `NV_ERR_NOT_SUPPORTED` at byte 72.
+  The transport prefix covers only 48 bytes. An unchanged success status
+  can leave CUDA waiting for an asynchronous signal that never arrives.
 
 - **`UVM_DISABLE_READ_DUPLICATION` (45).** libcuda issues it *inside*
   `cuMemAllocManaged` and treats failure as fatal to the allocation (measured: it
