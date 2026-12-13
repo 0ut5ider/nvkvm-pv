@@ -38,6 +38,7 @@
 #include <drm/drm_gem_shmem_helper.h>   /* #102: dumb buffers for KMS scanout */
 #include <drm/drm_framebuffer.h>        /* #102: fb->obj[] for the present path */
 #include <drm/drm_prime.h>              /* #110: get_sg_table for dma-buf import */
+#include <drm/drm_atomic_helper.h>      /* remove path: drm_atomic_helper_shutdown */
 #include <linux/scatterlist.h>
 
 #include "nvkvm.h"
@@ -1284,11 +1285,14 @@ int nvkvm_drm_init(struct device *fallback_parent)
 
 	ret = drm_dev_register(ddev, 0);
 	if (ret) {
+		struct nvkvm_kms *kms = ddev->dev_private;
 		pr_warn("nvkvm: drm_dev_register failed: %d (graphics disabled)\n",
 			ret);
 		if (kms_ready)
 			nvkvm_kms_fini(ddev);
 		drm_dev_put(ddev);
+		/* Same rule as nvkvm_drm_fini: the blob only after the put. */
+		kfree(kms);
 		pci_dev_put(pdev);
 		return ret;
 	}
@@ -1306,10 +1310,21 @@ int nvkvm_drm_init(struct device *fallback_parent)
 void nvkvm_drm_fini(void)
 {
 	if (nvkvm.drm_dev) {
+		struct nvkvm_kms *kms = nvkvm.drm_dev->dev_private;
+		/* Take the pipe down through the normal atomic path first: the
+		 * active CRTC state holds references on the framebuffer and on
+		 * the encoder, and they must drop before the mode objects are
+		 * cleaned up. After the final put there is no "before" any
+		 * more -- commits would touch half-torn-down state. */
+		drm_atomic_helper_shutdown(nvkvm.drm_dev);
 		nvkvm_kms_fini(nvkvm.drm_dev);
 		drm_dev_unregister(nvkvm.drm_dev);
 		drm_dev_put(nvkvm.drm_dev);
 		nvkvm.drm_dev = NULL;
+		/* The KMS blob carries the pipe's and connector's mode objects;
+		 * the put's cleanup walks were the last readers. Only now may
+		 * it go. NULL on render-only builds (kms_init failed). */
+		kfree(kms);
 	}
 	if (nvkvm_gpu_pci_registered) {
 		pci_unregister_driver(&nvkvm_gpu_pci_driver);

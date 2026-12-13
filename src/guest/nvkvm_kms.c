@@ -17,6 +17,7 @@
  * primary plane, atomic helpers. No multi-head / HDCP / overlays.
  */
 #include <drm/drm_atomic_helper.h>
+#include <linux/slab.h>             /* blob kzalloc/kfree (manual lifetime) */
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
@@ -1295,7 +1296,14 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	if (ret)
 		return ret;
 
-	kms = drmm_kzalloc(ddev, sizeof(*kms), GFP_KERNEL);
+	/* Plain alloc, NOT drmm: this blob carries the simple-display-pipe's
+	 * encoder, plane, CRTC and connector.  The kernel's mode-config
+	 * cleanup unlinks them from the final drm_dev_put(), so the blob must
+	 * outlive that put; a drmm action would kfree it before those walks
+	 * ran.  The owner (nvkvm_drm_init / nvkvm_drm_fini) frees it after
+	 * the put, or on the init error paths, which is the only window
+	 * where a free is safe.  See the note in nvkvm_kms_fini(). */
+	kms = kzalloc(sizeof(*kms), GFP_KERNEL);
 	if (!kms)
 		return -ENOMEM;
 
@@ -1316,8 +1324,10 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	kms->pending_w = nvkvm_kms_w;
 	kms->pending_h = nvkvm_kms_h;
 	kms->present_wq = alloc_ordered_workqueue("nvkvm-present", WQ_MEM_RECLAIM);
-	if (!kms->present_wq)
-		return -ENOMEM;
+	if (!kms->present_wq) {
+		ret = -ENOMEM;
+		goto err_workqueue;
+	}
 
 	drm_connector_helper_add(&kms->conn, &nvkvm_conn_helper_funcs);
 	ret = drm_connector_init(ddev, &kms->conn, &nvkvm_conn_funcs,
@@ -1369,8 +1379,10 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	return 0;
 
 err_workqueue:
-	destroy_workqueue(kms->present_wq);
+	if (kms->present_wq)
+		destroy_workqueue(kms->present_wq);
 	kms->present_wq = NULL;
+	kfree(kms);
 	return ret;
 }
 
@@ -1458,5 +1470,45 @@ void nvkvm_kms_fini(struct drm_device *ddev)
 	if (kms->n_bp_gated || kms->n_bp_freed)
 		pr_info("nvkvm: present backpressure: %llu flips gated, %llu buffers released by the host, %llu deadline expiries\n",
 			kms->n_bp_gated, kms->n_bp_freed, kms->n_bp_timeout);
+	/* Legacy connector init never frees the modes it parked on the
+	 * connector: cleanup unlinks them and the (soon freed) blob is their
+	 * last owner. Without this, every module cycle leaks ~14 kB -- the
+	 * only thing the contract test's slab check ever flags here.
+	 * (drm_mode_prune_invalid() is exported but declared only in the
+	 * kernel-internal header; the open-coded walk is what it does.) */
+	{
+		struct drm_display_mode *m, *t;
+
+		list_for_each_entry_safe(m, t, &kms->conn.probed_modes, head) {
+			list_del_init(&m->head);
+			drm_mode_destroy(ddev, m);
+		}
+		list_for_each_entry_safe(m, t, &kms->conn.modes, head) {
+			list_del_init(&m->head);
+			drm_mode_destroy(ddev, m);
+		}
+	}
+
+	/*
+	 * Leave the pipe's mode objects linked. drm_mode_config_cleanup(),
+	 * reached from the final drm_dev_put() below, destroys the pipe's
+	 * encoder, plane and CRTC through their .destroy hooks and unlinks
+	 * them, and releases the connector through its .destroy hook on the
+	 * core's own put path. Doing that HERE instead -- while the device is
+	 * still registered and possibly enabled -- is what the v0.2.5 tree
+	 * and a first "fix" both got wrong in different directions.
+	 *
+	 * What the objects MUST survive is that put: they live inside the
+	 * kms blob, and the blob's free must run after cleanup's list walks.
+	 * The blob is plain-allocated; its owner frees it after the put.
+	 * Under v0.2.5 the blob was drmm-managed, so its kfree action ran
+	 * BEFORE mode_config_cleanup's list walks -- the use-after-free that
+	 * produced the rmmod oops under slub_debug and the random __kmalloc
+	 * GPFs without poisoning.
+	 *
+	 * vblank off only: same call pipe_disable makes, idempotent. The
+	 * resize work and both timers are already cancelled above.
+	 */
+	drm_crtc_vblank_off(&kms->pipe.crtc);
 	ddev->dev_private = NULL;
 }
