@@ -1285,14 +1285,11 @@ int nvkvm_drm_init(struct device *fallback_parent)
 
 	ret = drm_dev_register(ddev, 0);
 	if (ret) {
-		struct nvkvm_kms *kms = ddev->dev_private;
 		pr_warn("nvkvm: drm_dev_register failed: %d (graphics disabled)\n",
 			ret);
 		if (kms_ready)
 			nvkvm_kms_fini(ddev);
 		drm_dev_put(ddev);
-		/* Same rule as nvkvm_drm_fini: the blob only after the put. */
-		kfree(kms);
 		pci_dev_put(pdev);
 		return ret;
 	}
@@ -1310,7 +1307,6 @@ int nvkvm_drm_init(struct device *fallback_parent)
 void nvkvm_drm_fini(void)
 {
 	if (nvkvm.drm_dev) {
-		struct nvkvm_kms *kms = nvkvm.drm_dev->dev_private;
 		/* Take the pipe down through the normal atomic path first: the
 		 * active CRTC state holds references on the framebuffer and on
 		 * the encoder, and they must drop before the mode objects are
@@ -1321,10 +1317,11 @@ void nvkvm_drm_fini(void)
 		drm_dev_unregister(nvkvm.drm_dev);
 		drm_dev_put(nvkvm.drm_dev);
 		nvkvm.drm_dev = NULL;
-		/* The KMS blob carries the pipe's and connector's mode objects;
-		 * the put's cleanup walks were the last readers. Only now may
-		 * it go. NULL on render-only builds (kms_init failed). */
-		kfree(kms);
+		/* No blob free here: the KMS blob is drmm-allocated ahead of the
+		 * mode-config init, so its kfree action runs after cleanup's
+		 * list walks at the true final release -- on this put if we hold
+		 * the last reference, or on the last close if something else
+		 * outlives us. */
 	}
 	if (nvkvm_gpu_pci_registered) {
 		pci_unregister_driver(&nvkvm_gpu_pci_driver);

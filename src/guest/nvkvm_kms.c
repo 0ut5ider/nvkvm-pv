@@ -17,7 +17,6 @@
  * primary plane, atomic helpers. No multi-head / HDCP / overlays.
  */
 #include <drm/drm_atomic_helper.h>
-#include <linux/slab.h>             /* blob kzalloc/kfree (manual lifetime) */
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
@@ -1274,6 +1273,24 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	struct nvkvm_kms *kms;
 	int ret;
 
+	/* This blob carries the simple-display-pipe's encoder, plane, CRTC
+	 * and connector, so it must outlive the mode-config cleanup that the
+	 * final drm_dev_put() runs: that cleanup walks and destroys those
+	 * objects through their .destroy hooks.  drmm release actions run in
+	 * reverse registration order, so registering this free FIRST makes
+	 * the kfree run after drmm_mode_config_init()'s cleanup action, at
+	 * the true final release.  v0.2.5 allocated after the mode-config
+	 * init and inverted the order -- the rmmod oops under slub_debug and
+	 * the random __kmalloc GPFs without poisoning.  An owner-side free
+	 * after the put would work but would make correctness depend on the
+	 * driver's put being the last one; drmm frees on the real last
+	 * release whatever path gets us there.  See nvkvm_kms_fini().
+	 * On allocation failure we return before registering anything: a
+	 * render-only build with no mode objects at all. */
+	kms = drmm_kzalloc(ddev, sizeof(*kms), GFP_KERNEL);
+	if (!kms)
+		return -ENOMEM;
+
 	ret = drmm_mode_config_init(ddev);
 	if (ret)
 		return ret;
@@ -1295,17 +1312,6 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	ret = drm_vblank_init(ddev, 1);
 	if (ret)
 		return ret;
-
-	/* Plain alloc, NOT drmm: this blob carries the simple-display-pipe's
-	 * encoder, plane, CRTC and connector.  The kernel's mode-config
-	 * cleanup unlinks them from the final drm_dev_put(), so the blob must
-	 * outlive that put; a drmm action would kfree it before those walks
-	 * ran.  The owner (nvkvm_drm_init / nvkvm_drm_fini) frees it after
-	 * the put, or on the init error paths, which is the only window
-	 * where a free is safe.  See the note in nvkvm_kms_fini(). */
-	kms = kzalloc(sizeof(*kms), GFP_KERNEL);
-	if (!kms)
-		return -ENOMEM;
 
 	nvkvm_hrtimer_setup(&kms->vblank, nvkvm_vblank_fn,
 			    CLOCK_MONOTONIC, HRTIMER_MODE_REL);
@@ -1379,10 +1385,14 @@ int nvkvm_kms_init(struct drm_device *ddev)
 	return 0;
 
 err_workqueue:
+	/* The blob stays registered with the drm_device (drmm frees it at the
+	 * final release).  That is deliberate: if drm_connector_init() got far
+	 * enough to link kms->conn, or the pipe init half-linked its objects,
+	 * the device may go on living render-only and its cleanup still walks
+	 * those lists.  Freeing here would recreate the v0.2.5 bug. */
 	if (kms->present_wq)
 		destroy_workqueue(kms->present_wq);
 	kms->present_wq = NULL;
-	kfree(kms);
 	return ret;
 }
 
@@ -1500,9 +1510,10 @@ void nvkvm_kms_fini(struct drm_device *ddev)
 	 *
 	 * What the objects MUST survive is that put: they live inside the
 	 * kms blob, and the blob's free must run after cleanup's list walks.
-	 * The blob is plain-allocated; its owner frees it after the put.
-	 * Under v0.2.5 the blob was drmm-managed, so its kfree action ran
-	 * BEFORE mode_config_cleanup's list walks -- the use-after-free that
+	 * The blob is drmm-allocated BEFORE drmm_mode_config_init(), so its
+	 * kfree action runs last, at the true final release.  Under v0.2.5
+	 * the allocation was registered after mode-config init, so its kfree
+	 * action ran BEFORE cleanup's list walks -- the use-after-free that
 	 * produced the rmmod oops under slub_debug and the random __kmalloc
 	 * GPFs without poisoning.
 	 *
