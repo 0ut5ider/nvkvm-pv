@@ -93,3 +93,19 @@ attribute growth precisely. Worth folding into the contract test.
 - Action: give the test tree a build script that checks out HEAD and
   verifies a per-file sha256 manifest, or drop the tmpfs tree and mount
   a git archive directly.
+
+## 6. Concurrent GPU work can interrupt guest NVENC initialization
+
+On pve01 with 595.91.07, repeat 180-frame H.264 encodes in guest 9030
+while 9038 runs CUDA readback. Candidate 90573a7 failed on starts 49
+and 46 with `InitializeEncoder failed: generic error (20)`. A peer running
+EGL and OpenCL also triggered the error. Standalone encoding passed 200
+starts. Stock 3997287 and the display fix alone (374d47c) each passed
+200 with CUDA active. Those controls cannot rule out an intermittent fault.
+
+The instrumented build failed on start 6 without logging a heap rejection
+or a migration rejection. A subsequent prefetch control logged migration
+rejections. The cause remains open. Keep the separate FFmpeg timeout in
+scope. Reproduce with the video option in the B.5 endurance test on
+feature/b5-acceptance. Check output and kernel logs on all three guests.
+The CUDA and graphics endurance test does not qualify video.
