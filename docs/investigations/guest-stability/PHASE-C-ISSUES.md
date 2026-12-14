@@ -109,3 +109,16 @@ rejections. The cause remains open. Keep the separate FFmpeg timeout in
 scope. Reproduce with the video option in the B.5 endurance test on
 feature/b5-acceptance. Check output and kernel logs on all three guests.
 The CUDA and graphics endurance test does not qualify video.
+
+On 2026-12-14 the error also occurred with idle peers, on QEMU built
+from 9d765ae. 9030 failed its suite encode and then start 1 of a loop.
+9024 failed start 18 and 9030 then passed 20. Several CI jobs loaded
+the 8-core host during these runs, so they do not compare with the
+earlier idle result of 200 passes.
+
+With `NVKVM_DEBUG=1`, 9030 failed on start 36. QEMU denied no client
+and every forwarded ioctl of the failed process returned success. A
+passing encode maps memory, then allocates a channel object. The failed
+encode issued control 0x20800406 after the map, unmapped and freed
+its objects. The user-mode driver stopped on a condition that no ioctl
+reported. Debug log: /dev/shm/nv-stable/run8/dbg9030/9030.log on pve01.
