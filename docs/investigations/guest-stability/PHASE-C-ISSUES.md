@@ -121,4 +121,4 @@ and every forwarded ioctl of the failed process returned success. A
 passing encode maps memory, then allocates a channel object. The failed
 encode issued control 0x20800406 after the map, unmapped and freed
 its objects. The user-mode driver stopped on a condition that no ioctl
-reported. Debug log: /dev/shm/nv-stable/run8/dbg9030/9030.log on pve01.
+reported. Debug log: evidence/pve01/run8/dbg9030/9030.log in the workspace.
