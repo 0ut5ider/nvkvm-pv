@@ -5,6 +5,13 @@ from results import require_work, require_suite
 
 
 class ResultsTest(unittest.TestCase):
+    def test_bidirectional_prefetch(self):
+        require_work("prefetch", "mode=both bytes=16777216 base=0x1000 rounds=100\npass=100 verified\n")
+
+    def test_device_only_is_not_prefetch(self):
+        with self.assertRaises(ValueError):
+            require_work("prefetch", "mode=device bytes=16777216 base=0x1000 rounds=100\npass=100 verified\n")
+
     def test_egl_exit_zero_without_device(self):
         with self.assertRaises(ValueError):
             require_work("graphics", "CHECK egl_gl_Mtri_s FAIL\n[egl] no EGL devices\n")

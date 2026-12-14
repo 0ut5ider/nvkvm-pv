@@ -9,6 +9,7 @@ COMPUTE = "pass=100 verified"
 GRAPHICS = "CHECK egl_gl_Mtri_s ok"
 OPENCL = "PASS OpenCL 65536 words verified"
 WORK = {"graphics": [GRAPHICS, OPENCL], "compute": [COMPUTE],
+        "prefetch": [COMPUTE],
         "video": [DECODE, "pass=4 verified"]}
 PROBES = ("gpu cuda first cpu egl opencl clcompute vulkan encode decode hflip "
           "hwupload,hflip_vulkan,hwdownload,format=yuv420p inference prefetch recovery").split()
@@ -20,6 +21,9 @@ def require_work(role, output):
         raise ValueError(f"Incomplete {role} result: {output[-400:]}")
     if role == "graphics" and "[egl] renderer: NVIDIA" not in output:
         raise ValueError("Missing NVIDIA renderer")
+    if role == "prefetch" and not re.search(
+            r"^mode=both bytes=16777216 base=0x[0-9a-f]+ rounds=100$", output, re.M):
+        raise ValueError("Missing bidirectional prefetch")
 
 
 def require_suite(output):

@@ -23,6 +23,7 @@ JOBS = {
     "graphics": """timeout -k 3 60 /tmp/egl-test 200 10000
 timeout -k 3 60 /tmp/cltest""",
     "compute": "timeout -k 3 60 /var/tmp/kf-residency device 32 100",
+    "prefetch": "timeout -k 3 60 /var/tmp/kf-residency both 16 100",
     "video": """timeout -k 3 60 ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=60 -frames:v 180 -c:v h264_nvenc -f null -
 timeout -k 3 60 ffmpeg -v error -c:v hevc_cuvid -i /opt/kf-perf-bench/assets/clip-1080p60-hevc.mkv -frames:v 60 -f md5 -
 timeout -k 3 60 /var/tmp/kf-residency both 16 4"""
@@ -111,11 +112,14 @@ if __name__ == "__main__":
     parser.add_argument("--version", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seconds", type=int, required=True, choices=(60, 7200, 43200))
-    for role in JOBS:
+    for role in ("graphics", "compute"):
         parser.add_argument("--" + role, nargs=2, required=True, metavar=("DIR", "VMID"))
+    third = parser.add_mutually_exclusive_group(required=True)
+    for role in ("prefetch", "video"):
+        third.add_argument("--" + role, nargs=2, metavar=("DIR", "VMID"))
     args = parser.parse_args()
     args.agent = args.agent.resolve(strict=True)
-    nodes = {k: getattr(args, k) for k in JOBS}
+    nodes = {k: getattr(args, k) for k in JOBS if getattr(args, k)}
     if len({v[1] for v in nodes.values()}) != 3:
         parser.error("Use three distinct guests")
     args.out.mkdir()

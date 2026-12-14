@@ -1,9 +1,8 @@
 # Three-guest endurance check
 
 Use three disposable Debian guests on the RTX 3080. The graphics guest
-needs the EGL and OpenCL probes from the compatibility suite. The video
-guest needs FFmpeg, the HEVC reference clip and the residency probe.
-The compute guest needs the residency probe. Use the same driver build
+needs the EGL and OpenCL probes from the compatibility suite. The compute
+and prefetch guests need the residency probe. Use the same driver build
 on all three. The controller uses the trial guest agent helper, which
 accepts the guest ID and reads a Bash script from standard input.
 
@@ -12,9 +11,12 @@ takes the directory and the guest ID. Use a fresh output directory.
 
 ```sh
 python3 endurance.py --agent ../agent.py --version "$SRCVERSION" \
-  --graphics . 9024 --video . 9030 --compute cold26 9038 \
+  --graphics . 9024 --prefetch . 9030 --compute cold26 9038 \
   --out smoke --seconds 60
 ```
+
+For the separate Phase C video test, replace `--prefetch` with `--video`.
+That guest also needs FFmpeg and the HEVC reference clip.
 
 Use 7200 seconds after the smoke check. Check the results before the
 43200 second run. The controller writes the output for every round to
