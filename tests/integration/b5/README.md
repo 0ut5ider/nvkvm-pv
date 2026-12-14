@@ -27,3 +27,8 @@ A missing `result.done` means the run did not finish.
 
 Run `python3 -B -m unittest discover -s tests/integration/b5` from the
 repository root to check the result parser.
+
+Run `python3 nvml_cycles.py` inside a disposable single-GPU guest to
+exercise 9,000 NVIDIA Management Library initialization and shutdown
+cycles. Start with a fresh QEMU process. Record the QEMU build and the
+last successful cycle. Verify CUDA readback after the loop.
