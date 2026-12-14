@@ -42,7 +42,7 @@ def guest(node, script):
     result = subprocess.run(["python3", str(args.agent), vmid], cwd=directory,
                             input=script, text=True, capture_output=True, timeout=210)
     if result.returncode:
-        raise RuntimeError(f"{vmid} rc={result.returncode}: {result.stdout[-500:]} {result.stderr[-500:]}")
+        raise RuntimeError(f"{vmid} rc={result.returncode}: {result.stdout} {result.stderr}")
     return result.stdout + result.stderr
 
 
