@@ -1597,26 +1597,6 @@ void nvkvm_uvm_va_purge_handle(uint32_t handle_id)
 	pthread_mutex_unlock(&uvm_va_lock);
 }
 
-/* ── Phase 4: per-VM RM client-handle allowlist ─────────────────────────────
- * Record every hClient this VM's isolates successfully use, and vet foreign
- * hClient references (e.g. DUP_OBJECT h_client_src) against the set.  See the
- * VirtIONvgpu.client_allow comment for why fds are not the boundary. */
-static void nvkvm_client_allow_add(VirtIONvgpu *nv, uint32_t hc)
-{
-	if (hc == 0 || hc == (uint32_t)-1)
-		return;
-	pthread_mutex_lock(&nv->client_allow_lock);
-	for (uint32_t i = 0; i < nv->client_allow_n; i++) {
-		if (nv->client_allow[i] == hc) {
-			pthread_mutex_unlock(&nv->client_allow_lock);
-			return;
-		}
-	}
-	if (nv->client_allow_n < NVKVM_CLIENT_ALLOWLIST_MAX)
-		nv->client_allow[nv->client_allow_n++] = hc;
-	pthread_mutex_unlock(&nv->client_allow_lock);
-}
-
 /*
  * #76 — is this RM control command allowed?  Default-deny (nvproxy parity).
  * The gate now lives in nvkvm_ctrl_allowlist.h next to its table, because the
@@ -1643,14 +1623,8 @@ static bool nvkvm_alloc_class_allowed(uint32_t cls)
 
 static bool nvkvm_client_allow_has(VirtIONvgpu *nv, uint32_t hc)
 {
-	bool found = false;
 	pthread_mutex_lock(&nv->client_allow_lock);
-	for (uint32_t i = 0; i < nv->client_allow_n; i++) {
-		if (nv->client_allow[i] == hc) {
-			found = true;
-			break;
-		}
-	}
+	bool found = nvkvm_clients_has(&nv->live_clients, hc);
 	pthread_mutex_unlock(&nv->client_allow_lock);
 	return found;
 }
@@ -3872,7 +3846,7 @@ int nvkvm_req_ioctl_on_isolate(VirtIONvgpu *nv,
 	 * client-creating alloc itself (param[0]=h_root=0, new client in hObjNew).
 	 * Layered defense-in-depth on top of eliminating host-wide TYPE_ALL (H-2).
 	 */
-	if (_IOC_TYPE(req->cmd) == 'F' && nv->client_allow_n > 0) {
+	if (_IOC_TYPE(req->cmd) == 'F') {
 		unsigned nr = _IOC_NR(req->cmd);
 		int hclient_at_0 =
 			nr == NV_ESC_RM_ALLOC || nr == NV_ESC_RM_ALLOC_MEMORY ||
@@ -4057,6 +4031,12 @@ int nvkvm_req_ioctl_on_isolate(VirtIONvgpu *nv,
 		resp->fault_addr = 0;
 		return 0;
 	}
+	/* The slot may be recycled while the request runs. */
+	bool client_change = _IOC_TYPE(req->cmd) == 'F' && param_buf &&
+		req->param_size >= 16 && (_IOC_NR(req->cmd) == NV_ESC_RM_ALLOC ||
+					 _IOC_NR(req->cmd) == NV_ESC_RM_FREE);
+	pid_t owner = client_change ?
+		nvkvm_isolate_host_pid(&nv->isolates, req->isolate_id) : 0;
 	int ret = nvkvm_isolate_ioctl(&nv->isolates,
 				      req->isolate_id,
 				      req->handle_id,
@@ -4165,40 +4145,22 @@ int nvkvm_req_ioctl_on_isolate(VirtIONvgpu *nv,
 		}
 	}
 
-	/*
-	 * Phase 4 — record this VM's RM client handles.  Every successful 'F'
-	 * RM ioctl carries the owning hClient at param offset 0; recording it
-	 * builds the per-VM allowlist the DUP_OBJECT gate above consults.  (A
-	 * client this VM uses successfully is, by definition, this VM's.)
-	 */
-	if (ret == 0 && nvstatus == 0 &&
-	    _IOC_TYPE(req->cmd) == 'F' && param_buf && req->param_size >= 4) {
-		/* Only the NVOSxx structs whose first field is hClient: ALLOC,
-		 * ALLOC_MEMORY, CONTROL, FREE, DUP_OBJECT, SHARE.  Every RM
-		 * client performs at least an ALLOC, so this captures them all
-		 * without recording stray words from header-less ioctls. */
-		unsigned nr = _IOC_NR(req->cmd);
-		if (nr == NV_ESC_RM_ALLOC || nr == NV_ESC_RM_ALLOC_MEMORY ||
-		    nr == NV_ESC_RM_CONTROL || nr == NV_ESC_RM_FREE ||
-		    nr == NV_ESC_RM_DUP_OBJECT || nr == 0x35 /* RM_SHARE */) {
-			uint32_t hc = 0;
-			memcpy(&hc, (char *)param_buf, 4);
-			nvkvm_client_allow_add(nv, hc);   /* owning client (param[0]) */
-			/* A root-client alloc (NV01_ROOT class 0, or 0x41
-			 * NV01_ROOT_CLIENT) creates a NEW client whose
-			 * kernel-assigned handle is written back to hObjNew
-			 * (param[8]); h_root (param[0]) is 0 for that alloc.
-			 * Record the new client now so the H-3 gate accepts the
-			 * client's very first subsequent ioctl (which references
-			 * it at param[0]). */
-			if (nr == NV_ESC_RM_ALLOC && req->param_size >= 16) {
-				uint32_t hObjNew = 0, hClass = 0;
-				memcpy(&hObjNew, (char *)param_buf + 8, 4);
-				memcpy(&hClass,  (char *)param_buf + 12, 4);
-				if (hClass == 0 || hClass == 0x41)
-					nvkvm_client_allow_add(nv, hObjNew);
-			}
+	/* Only a successful root allocation creates a client. A delayed
+	 * control reply must never reinsert a client after its free. */
+	if (owner > 0 && ret == 0 && nvstatus == 0) {
+		uint32_t p[4];
+		memcpy(p, param_buf, sizeof(p));
+		struct nvkvm_isolate *iso = &nv->isolates.isolates[req->isolate_id];
+		pthread_mutex_lock(&iso->lock);
+		if (iso->alive && iso->pid == owner) {
+			pthread_mutex_lock(&nv->client_allow_lock);
+			if (_IOC_NR(req->cmd) == NV_ESC_RM_FREE)
+				nvkvm_clients_free(&nv->live_clients, p[0], p[2]);
+			else if (p[3] == 0 || p[3] == 0x41)
+				nvkvm_clients_add(&nv->live_clients, req->isolate_id, p[2]);
+			pthread_mutex_unlock(&nv->client_allow_lock);
 		}
+		pthread_mutex_unlock(&iso->lock);
 	}
 
 	/*

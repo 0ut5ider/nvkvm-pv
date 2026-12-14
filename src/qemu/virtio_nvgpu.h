@@ -69,6 +69,7 @@
 #include "nvkvm_handle.h"
 #include "nvkvm_isolate.h"
 #include "nvkvm_vram.h"
+#include "nvkvm_clients.h"
 
 /* ── Device constants ────────────────────────────────────────────────────── */
 
@@ -384,12 +385,9 @@ typedef struct VirtIONvgpu {
 	 * object by naming its (h_client_src, h_src_object).  We record every
 	 * hClient this VM's isolates successfully use and reject any forwarded
 	 * ioctl that references a foreign hClient (e.g. DUP_OBJECT h_client_src).
-	 * Grow-only is safe: a freed handle still belonged to this VM, and the
-	 * kernel rejects a stale handle anyway.
+	 * Retire the root on a successful free or when its isolate exits.
 	 */
-#define NVKVM_CLIENT_ALLOWLIST_MAX 8192
-	uint32_t            client_allow[NVKVM_CLIENT_ALLOWLIST_MAX];
-	uint32_t            client_allow_n;
+	NvkvmClients        live_clients;
 	pthread_mutex_t     client_allow_lock;
 
 	/* Host NVIDIA driver version (read at init) */

@@ -2396,6 +2396,13 @@ int nvkvm_isolate_kill(struct nvkvm_isolate_table *t, uint32_t isolate_id)
 	 */
 	iso->run_uid = 0;
 	iso->run_gid = 0;
+	/* Retire clients before this slot can reuse the same isolate ID. */
+	if (t->nv) {
+		VirtIONvgpu *nv = t->nv;
+		pthread_mutex_lock(&nv->client_allow_lock);
+		nvkvm_clients_exit(&nv->live_clients, isolate_id);
+		pthread_mutex_unlock(&nv->client_allow_lock);
+	}
 	iso->in_use = false;
 	pthread_mutex_unlock(&iso->lock);
 

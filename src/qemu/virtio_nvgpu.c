@@ -502,9 +502,7 @@ send:
  *        not an oversight: see the long note at the top of
  *        nvkvm_req_ioctl_on_isolate() and audit GP-A-2.  Intra-VM access
  *        control is the guest module's job; QEMU's boundary is cross-VM.
- *        Known residuals on the live gate: it is inert while
- *        client_allow_n == 0 (R-6) and under-covers its own stated scope by
- *        five allowlisted NRs (R-5).  Both predate this deletion.
+ *        The live gate still excludes five allowlisted NRs (R-5).
  *
  *   NVOS33.pLinearAddress zeroed before the reply reaches the guest
  *        (was nvkvm_dispatch.c, "guest must not use host VA")
@@ -1434,7 +1432,7 @@ static void virtio_nvgpu_device_realize(DeviceState *dev, Error **errp)
 	pthread_mutex_init(&nv->sessions_lock, NULL);
 	pthread_mutex_init(&nv->mmap_win_lock, NULL);
 	pthread_mutex_init(&nv->client_allow_lock, NULL);
-	nv->client_allow_n = 0;
+	nv->live_clients.count = 0;
 	TAILQ_INIT(&nv->sessions);
 
 	/* Initialize isolate/handle managers */
