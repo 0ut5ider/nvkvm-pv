@@ -24,3 +24,6 @@ VK_LAYER_PATH="$PWD" VK_INSTANCE_LAYERS=VK_LAYER_NVKVM_staging ffmpeg -v verbose
 Omit the variables to restore normal enumeration. The layer cannot add a
 copy path to an application that requires external host memory. The reference
 checksum uses FFmpeg 7.1.6 and NVIDIA 595.91.07 on an RTX 3080.
+This checksum tests agreement with the direct GPU output. On that
+version, the Vulkan filter interpolates between pixels. The CPU hflip
+filter gives an exact pixel reversal and produces a different checksum.
