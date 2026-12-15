@@ -26,19 +26,29 @@ static inline int vram_lease(const char *path, uint32_t mib)
     /* A lease can span holes left by VMs that stopped out of order. */
     off_t pos = 0;
     while (mib && pos < st.st_size) {
-        struct flock busy = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
-                              .l_start = pos, .l_len = st.st_size - pos };
-        if (fcntl(fd, F_OFD_GETLK, &busy))
-            goto fail;
-        off_t end = busy.l_type == F_UNLCK ? st.st_size : busy.l_start;
-        if (end > pos) {
+        off_t span = MIN(st.st_size - pos, mib);
+        struct flock busy;
+        /* GETLK can report any conflicting lease. Recheck each shorter
+         * prefix until it is free or a lease covers the current byte. */
+        for (;;) {
+            busy = (struct flock){ .l_type = F_WRLCK, .l_whence = SEEK_SET,
+                                   .l_start = pos, .l_len = span };
+            if (fcntl(fd, F_OFD_GETLK, &busy))
+                goto fail;
+            if (busy.l_type == F_UNLCK || busy.l_start <= pos)
+                break;
+            span = busy.l_start - pos;
+        }
+        if (busy.l_type == F_UNLCK) {
             struct flock take = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
-                                  .l_start = pos, .l_len = MIN(end - pos, mib) };
+                                  .l_start = pos, .l_len = span };
             if (fcntl(fd, F_OFD_SETLK, &take))
                 goto fail;
-            mib -= take.l_len;
+            mib -= span;
+            pos += span;
+            continue;
         }
-        if (busy.l_type == F_UNLCK || !busy.l_len)
+        if (!busy.l_len)
             break;
         pos = busy.l_start + busy.l_len;
     }

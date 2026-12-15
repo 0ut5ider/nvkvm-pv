@@ -26,6 +26,21 @@ int main(void)
     assert(joined >= 0);
     close(joined);
     close(b);
+    /* A lower reservation can be newer than the one above the hole.
+     * F_OFD_GETLK can report the older, higher conflict first. */
+    int lower = vram_lease(path, 7168);
+    int high = vram_lease(path, 2048);
+    assert(lower >= 0 && high >= 0);
+    close(lower);
+    lower = vram_lease(path, 3072);
+    assert(lower >= 0);
+    assert(vram_lease(path, 4097) == -1 && errno == ENOSPC);
+    int middle = vram_lease(path, 4096);
+    assert(middle >= 0);
+    assert(vram_lease(path, 1) == -1 && errno == ENOSPC);
+    close(middle);
+    close(high);
+    close(lower);
     pid_t pid = fork();
     assert(pid >= 0);
     if (!pid)
