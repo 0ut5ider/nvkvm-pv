@@ -17,6 +17,12 @@ system settings. They keep captures and logs on disk.
   This test starts a private headless GNOME Shell with a 1080p virtual
   monitor. It checks the renderer and compares three screenshots.
   It does not exercise a display manager or a remote desktop client.
+* Run `dbus-run-session -- bash pacing.sh` with GNOME and the Weston
+  sample clients. It runs a synchronized GL animation and measures
+  presentation intervals on a separate shared-memory surface from
+  seconds 1 through 14. The slowest percent rate is the reciprocal of
+  the mean of the longest 1% of intervals. It does not measure the
+  frame rate of the GL window or input latency.
 * Run `dbus-run-session -- bash freecad.sh` with the GNOME dependencies,
   FreeCAD 1.0, XWayland, mesa-utils and NVIDIA GLX. This checks a solid
   with a through hole, resizes the window and saves two views. The test
