@@ -64,6 +64,14 @@ system settings. They keep captures and logs on disk.
 * Run `bash decode.sh` with the reference HEVC clip and kf-residency
   at the paths in the script. It checks all eight frame digests and
   CUDA readbacks. It does not exercise NVENC.
+* Run `bash mixed-video.sh` on the 2048 MiB guest with the same assets
+  and H.264 NVENC. Each of seven rounds verifies a 60-frame HEVC
+  digest and 100 CUDA readbacks before eight one-frame encoder starts.
+  The script records initialization errors and returns a failure
+  after the last round. A watchdog timeout or unexpected error stops
+  the run immediately. Each accepted start must produce one packet.
+  The last check requires 2048 MiB free. Keep other GPU applications
+  on the peer guests for this test.
 * Run `bash encode.sh` to encode 1800 synthetic frames with NVENC and
   decode the output with CUVID. This checks frame count and motion.
 * Run `python3 nvenc_start.py` in a single-GPU Linux guest with
