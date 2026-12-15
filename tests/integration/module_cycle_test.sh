@@ -64,6 +64,31 @@ N_PASS=0; N_FAIL=0
 pass() { N_PASS=$((N_PASS+1)); printf '  PASS  %-34s %s\n' "$1" "${2:-}"; }
 fail() { N_FAIL=$((N_FAIL+1)); printf '  FAIL  %-34s %s\n' "$1" "${2:-}"; }
 
+# Compare active bytes separately so shrinkage in an unrelated cache cannot
+# mask growth. The tolerance applies to each cache over the complete run.
+compare_slabs() {
+    awk -v limit="$SLAB_TOLERANCE_KB" '
+        FNR <= 2 { next }
+        $2 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ { invalid=1; next }
+        FILENAME == ARGV[1] { base[$1]=$2*$4; before++; next }
+        {
+            after++
+            delta=$2*$4-base[$1]
+            if (delta > max) { max=delta; name=$1 }
+            if (delta >= 65536) printf "  active %s %.0f bytes growth\n", $1, delta
+        }
+        END {
+            if (!before || !after || invalid || limit !~ /^[0-9]+$/) exit 2
+            printf "  largest active growth: %s %.0f bytes\n", name, max
+            exit (max > limit*1024)
+        }' "$1" "$2"
+}
+if [[ ${1:-} == --compare-slabs ]]; then
+    [[ $# == 3 && -r $2 && -r $3 ]] || exit 2
+    compare_slabs "$2" "$3"
+    exit $?
+fi
+
 [ "$(id -u)" -eq 0 ] || { echo "must run as root"; exit 2; }
 
 loaded()   { grep -qw "^$MODULE" /proc/modules; }
@@ -102,7 +127,7 @@ load_module() {
     [ -n "$KO" ] && insmod "$KO" 2>/dev/null && return 0
     return 1
 }
-slab_kb()  { awk '/^Slab:/ {print $2}' /proc/meminfo; }
+slab_kb()  { awk 'NR>2 {sum+=$2*$4} END {print int(sum/1024)}' /proc/slabinfo; }
 dmesg_len(){ dmesg 2>/dev/null | wc -l; }
 
 # Anything that means the kernel noticed corruption. Deliberately broad:
@@ -156,8 +181,8 @@ fi
 loaded || load_module
 sync; sleep 1
 base_dmesg="$(dmesg_len)"
-base_slab="$(slab_kb)"
-echo "  baseline: Slab=${base_slab} kB"
+base_slab="$(cat /proc/slabinfo)" || exit 2
+echo "  baseline: active=$(slab_kb) KiB"
 
 faulted=""; i=0
 while [ "$i" -lt "$CYCLES" ]; do
@@ -176,20 +201,19 @@ while [ "$i" -lt "$CYCLES" ]; do
         printf '%s\n' "$f" | sed 's/^/          /'
         faulted="dmesg"; break
     fi
-    [ $((i % 10)) -eq 0 ] && echo "  ... $i/$CYCLES cycles, Slab=$(slab_kb) kB"
+    [ $((i % 10)) -eq 0 ] && echo "  ... $i/$CYCLES cycles, active=$(slab_kb) KiB"
 done
 
 [ -z "$faulted" ] && pass "cycles-completed" "$CYCLES load/unload cycles"
 [ -z "$faulted" ] && pass "no-new-kernel-faults" "nothing matching the fault set in dmesg"
 
 sync; sleep 2
-end_slab="$(slab_kb)"
-delta=$(( end_slab - base_slab ))
-if [ "$delta" -le "$SLAB_TOLERANCE_KB" ]; then
-    pass "no-unbounded-slab-growth" "Slab ${base_slab} -> ${end_slab} kB (delta ${delta} kB over $i cycles)"
-else
-    fail "no-unbounded-slab-growth" "Slab grew ${delta} kB over $i cycles (tolerance ${SLAB_TOLERANCE_KB} kB)"
-fi
+compare_slabs <(printf '%s\n' "$base_slab") /proc/slabinfo
+case $? in
+    0) pass "no-unbounded-slab-growth" "within $SLAB_TOLERANCE_KB KiB per cache over $i cycles" ;;
+    1) fail "no-unbounded-slab-growth" "active growth exceeds $SLAB_TOLERANCE_KB KiB per cache" ;;
+    *) fail "no-unbounded-slab-growth" "invalid or missing slab snapshot" ;;
+esac
 
 # kmemleak is authoritative when present; absence is not evidence of no leak.
 if [ -r /sys/kernel/debug/kmemleak ]; then
