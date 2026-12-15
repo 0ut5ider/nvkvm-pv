@@ -3,6 +3,7 @@
 import fcntl
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,37 @@ import unittest
 
 
 HELPER = Path(__file__).resolve().parents[2] / "packaging/nvkvm-pve-pool.py"
+
+
+class GuestBudgetTest(unittest.TestCase):
+    device = "virtio-nvgpu-pci-non-transitional,id=nvkvm0,vram-mib=2048,vram-pool="
+
+    def test_rejects_stale_trial_path(self):
+        check = runpy.run_path(str(HELPER))["check_guest_args"]
+        with self.assertRaisesRegex(SystemExit, "vram-pool"):
+            check(["-device", self.device + "/dev/shm/nv-stable/pool"])
+
+    def test_accepts_the_staged_pool(self):
+        check = runpy.run_path(str(HELPER))["check_guest_args"]
+        check(["-device", self.device + "/run/nvkvm/gpu0.pool",
+               "-device", "nvkvm-gpu,addr=7", "-virtfs", "local,path=/mnt/share"])
+
+    def test_rejects_ambiguous_or_unbudgeted_devices(self):
+        check = runpy.run_path(str(HELPER))["check_guest_args"]
+        gpu = self.device + "/run/nvkvm/gpu0.pool"
+        for args in ([], ["-device", gpu, "-device", gpu],
+                     ["-device", gpu + ",vram-pool=/tmp/other"],
+                     ["-device", gpu + ",vram-mib=4096"],
+                     ["-device", gpu.replace("vram-mib=2048,", "")],
+                     ["-device", gpu, "-set", "device.nvkvm0.vram-pool=/tmp/other"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                check(args)
+
+    def test_decimal_mib_must_fit_the_pool(self):
+        check = runpy.run_path(str(HELPER))["check_guest_args"]
+        for mib in ("0", "9217", "-1", "04096", "2G", "1.5"):
+            with self.subTest(mib=mib), self.assertRaises(SystemExit):
+                check(["-device", self.device.replace("2048", mib) + "/run/nvkvm/gpu0.pool"])
 
 
 class PoolBootTest(unittest.TestCase):
