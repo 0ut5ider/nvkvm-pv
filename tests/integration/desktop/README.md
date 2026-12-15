@@ -1,0 +1,33 @@
+# Three shared GPU guests on Debian 13
+
+Use disposable guests. Start one script per guest together and retain each
+exit code and log. The scripts do not provision a guest or modify its
+system settings. They keep captures and logs on disk.
+
+* Run `bash wayland.sh` on the desktop guest. Install Weston 14, FFmpeg,
+  Python 3, glmark2-es2-wayland, libegl1, libegl-nvidia0, nvidia-egl-icd,
+  libnvidia-egl-gbm1 and Debian libnvidia-egl-wayland1. The script selects
+  the version 1 external platform explicitly. Set W and H to change the
+  1920 by 1080 default. The private Weston instance enables the capture
+  protocol. Test only trusted applications. The root test on pve01 is
+  diagnostic. Ordinary user support is still under investigation.
+* Run `bash inference.sh` with the llama.cpp b8648 Vulkan binaries and
+  Qwen model. Set LLAMA_DIR and MODEL for other absolute paths. On our
+  595.91.07 image the Vulkan loader also required the NVIDIA EGL vendor
+  installation. This benchmark does not verify generated answers.
+* Run `bash decode.sh` with the reference HEVC clip and kf-residency
+  at the paths in the script. It checks all eight frame digests and
+  CUDA readbacks. It does not exercise NVENC.
+
+For an independent CUDA render run `BLENDER=/path/to/blender bash blender.sh`
+as a normal user. Upstream Blender 4.3.2 ships CUDA kernels for the 3080.
+The Debian build we tested did not include those kernels or a compiler.
+
+For automatic loading in a dedicated Debian trial VM with matching kernel
+headers and NVIDIA user libraries, run
+`sudo bash scripts/install_debian_guest.sh --kernel "$(uname -r)"` from
+an unpacked source archive. The installer updates the running kernel's
+initramfs and excludes native NVIDIA modules. It saves the original
+initramfs in the printed work directory. Reboot and check the module and
+CUDA readback. This procedure covers only the installed kernel. Discard
+the trial overlay to revert all changes.
