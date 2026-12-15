@@ -54,6 +54,30 @@ For an independent CUDA render run `BLENDER=/path/to/blender bash blender.sh`
 as a normal user. Upstream Blender 4.3.2 ships CUDA kernels for the 3080.
 The Debian build we tested did not include those kernels or a compiler.
 
+## Live backup of the disposable media guest
+
+Use a fresh gpu-trial-9038 image with the decode test assets. The guest
+needs a working agent and a disk managed by Proxmox. A disk added only
+through QEMU arguments can be missing from a vzdump archive.
+
+1. In the guest run `bash backup-load.sh --guest gpu-trial-9038`.
+   Save the SHA-256 printed for `before` outside the VM.
+2. Start a snapshot backup immediately. Verify that vzdump includes
+   the disk and completes the snapshot before iteration 10 writes
+   `after`. Compare the freeze and thaw times with the guest log if
+   the clocks agree. A late snapshot invalidates the timing test.
+3. Wait for both the archive and `/var/tmp/native-proof/video.done`.
+   Run `bash backup-proof.sh --source SHA256` with the saved digest.
+4. Restore the archive under an unused ID on separate storage. Check
+   its GPU arguments and disk path. Shut down the source to release its
+   GPU allocation before starting the restored VM.
+5. Run `bash backup-proof.sh --restored SHA256` on the recovered system
+   with the same digest. Repeat `bash decode.sh` to check video output.
+
+The check covers two file markers, asset checksums and device access.
+It does not restore a running GPU context. The scripts retain the
+test directory and refuse to prepare it twice.
+
 For automatic loading in a dedicated Debian trial VM with matching kernel
 headers and NVIDIA user libraries, run
 `sudo bash scripts/install_debian_guest.sh --kernel "$(uname -r)"` from
