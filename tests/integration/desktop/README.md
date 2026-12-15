@@ -28,6 +28,18 @@ system settings. They keep captures and logs on disk.
 * Run `bash decode.sh` with the reference HEVC clip and kf-residency
   at the paths in the script. It checks all eight frame digests and
   CUDA readbacks. It does not exercise NVENC.
+* Run `bash encode.sh` to encode 1800 synthetic frames with NVENC and
+  decode the output with CUVID. This checks frame count and motion.
+* Run `dbus-run-session -- bash obs.sh` with the same GNOME packages
+  and OBS Studio 30. Start OBS with an empty profile once first. The test
+  reads the default Untitled scene and uses a private configuration.
+  It records a local media source, stops recording with the OBS timer
+  and closes the UI with a timeout. It rejects encoder retries. Inspect
+  the log for skipped frames even when the file passes the decode check.
+* Run `python3 torch_model.py --mib 3072` with CUDA PyTorch 2.8.0 and
+  the actual guest limit. Check free memory with nvidia-smi before
+  and after the process. The script compares CPU and GPU output and
+  checks live allocations against the first completed model run.
 
 For an independent CUDA render run `BLENDER=/path/to/blender bash blender.sh`
 as a normal user. Upstream Blender 4.3.2 ships CUDA kernels for the 3080.
