@@ -1,0 +1,33 @@
+#!/bin/bash
+# ABOUTME: Exercise the pve01 release builder without installing either package.
+# ABOUTME: Verify the exact QEMU pair, companion payload and repeatable output.
+set -euo pipefail
+[[ $# == 2 && $1 == --work && -d $2 ]]
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$2"
+work=$(mktemp -d "$PWD/check.XXXXXXXX")
+echo "Keeping release test files in $work"
+build() {
+    python3 "$repo/scripts/stage_pve_release.py" --patched trial.deb --stock stock.deb --output "$1"
+}
+build "$work/one"
+(cd "$work/one" && sha256sum -c SHA256SUMS)
+cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm2_amd64.deb"
+cmp stock.deb "$work/one/rollback/pve-qemu-kvm_11.1.3-4_amd64.deb"
+pkg="$work/one/candidate/nvkvm-pve-pool_1.0-1_all.deb"
+[[ $(dpkg-deb -f "$pkg" Depends) == 'python3, pve-qemu-kvm (= 11.1.3-4+nvkvm2)' ]]
+dpkg-deb -x "$pkg" "$work/tree"
+helper="$work/tree/usr/libexec/nvkvm-pve-pool.py"
+unit="$work/tree/usr/lib/systemd/system/nvkvm-pve-pool.service"
+cmp "$repo/packaging/nvkvm-pve-pool.py" "$helper"
+cmp "$repo/packaging/nvkvm-pve-pool.service" "$unit"
+grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
+mkdir "$work/runtime"
+RUNTIME_DIRECTORY="$work/runtime" "$helper"
+[[ $(stat -c %s "$work/runtime/gpu0.pool") == 9216 ]]
+build "$work/two"
+diff -r "$work/one" "$work/two"
+if build "$work/one"; then exit 1; fi
+if python3 "$repo/scripts/stage_pve_release.py" --patched stock.deb --stock trial.deb --output "$work/swapped"; then exit 1; fi
+test ! -e "$work/swapped"
+echo PASS

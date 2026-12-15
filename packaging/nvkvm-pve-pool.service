@@ -9,7 +9,7 @@ Type=oneshot
 RuntimeDirectory=nvkvm
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-ExecStart=/usr/bin/python3 /usr/local/libexec/nvkvm-pve-pool.py
+ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py
 RemainAfterExit=yes
 
 [Install]
