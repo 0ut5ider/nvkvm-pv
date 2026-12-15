@@ -43,6 +43,12 @@ system settings. They keep captures and logs on disk.
   and sends 30 spaces. Keep other windows off this display. The script
   saves unexpected.png on timeout. Verify 30 key events in the guest
   log. Times include key injection and screen capture on the client.
+* Build the native OpenGL control with libegl-dev and libgl-dev using
+  `cc -O2 -Wall -Wextra -Werror gl_pixels.c -o gl_pixels -lEGL -lGL`.
+  Run `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json ./gl_pixels`
+  as a desktop user on a guest with one NVIDIA EGL device. Expect 32/32
+  direct reads and 32/32 reads through a pixel pack buffer. This checks
+  offscreen rendering only.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,
   XWayland and mesa-utils. This diagnostic uses a fresh profile and
