@@ -17,6 +17,10 @@ system settings. They keep captures and logs on disk.
   This test starts a private headless GNOME Shell with a 1080p virtual
   monitor. It checks the renderer and compares three screenshots.
   It does not exercise a display manager or a remote desktop client.
+* Run `dbus-run-session -- bash freecad.sh` with the GNOME dependencies,
+  FreeCAD 1.0, XWayland, mesa-utils and NVIDIA GLX. This checks a solid
+  with a through hole, resizes the window and saves two views. The test
+  uses the Qt X11 backend because native Wayland aborted in Coin on 9024.
 * Run `bash inference.sh` with the llama.cpp b8648 Vulkan binaries and
   Qwen model. Set LLAMA_DIR and MODEL for other absolute paths. On our
   595.91.07 image the Vulkan loader also required the NVIDIA EGL vendor
