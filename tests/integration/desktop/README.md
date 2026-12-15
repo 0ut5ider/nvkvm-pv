@@ -11,6 +11,12 @@ system settings. They keep captures and logs on disk.
   1920 by 1080 default. The private Weston instance enables the capture
   protocol. Test only trusted applications. The root test on pve01 is
   diagnostic. Ordinary user support is still under investigation.
+* Run `dbus-run-session -- bash gnome.sh` as a user with video and render
+  group access. Install GNOME Shell, gnome-screenshot, glmark2-es2-wayland,
+  FFmpeg, Python 3 and the NVIDIA EGL, GBM and Wayland 2 libraries.
+  This test starts a private headless GNOME Shell with a 1080p virtual
+  monitor. It checks the renderer and compares three screenshots.
+  It does not exercise a display manager or a remote desktop client.
 * Run `bash inference.sh` with the llama.cpp b8648 Vulkan binaries and
   Qwen model. Set LLAMA_DIR and MODEL for other absolute paths. On our
   595.91.07 image the Vulkan loader also required the NVIDIA EGL vendor
