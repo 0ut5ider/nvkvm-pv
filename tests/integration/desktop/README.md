@@ -66,6 +66,17 @@ system settings. They keep captures and logs on disk.
   CUDA readbacks. It does not exercise NVENC.
 * Run `bash encode.sh` to encode 1800 synthetic frames with NVENC and
   decode the output with CUVID. This checks frame count and motion.
+* Run `python3 nvenc_start.py` in a single-GPU Linux guest with
+  FFmpeg 7.1, H.264 NVENC and CUDA upload support. Use `--blocks 1`
+  for four starts. Each block switches between system memory, CUDA,
+  CUDA and system memory for a one-frame encode. The default runs
+  24 blocks. The test fails on any initialization error, unexpected
+  output or 40-second timeout. It retains per-process logs and samples
+  in the printed directory. Each sample gives elapsed seconds, the
+  stage inferred from FFmpeg logs, TX, RX and event interrupt deltas,
+  then thread IDs, names, states, kernel wait channels and CPU ticks.
+  Interrupt counts include other users of the same virtual GPU.
+  The test checks packet production. Use encode.sh for decoded content.
 * Run `bash encode-segments.sh` with FFmpeg and ffprobe to test a
   continuous recording split into 96 three-second Matroska files.
   It checks packet counts, decodes the first frame of each file
