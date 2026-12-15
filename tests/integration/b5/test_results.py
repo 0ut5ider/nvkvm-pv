@@ -5,6 +5,16 @@ from results import require_work, require_suite
 
 
 class ResultsTest(unittest.TestCase):
+    def test_graphics_with_pixels(self):
+        output = ("[egl] renderer: NVIDIA\nCHECK egl_gl_Mtri_s ok\n"
+                  "PASS OpenCL 65536 words verified\ndirect 32/32\npack buffer 32/32\n")
+        require_work("graphics", output, pixels=True)
+        for bad in ("direct 32/32", "pack buffer 32/32", "CHECK egl_gl_Mtri_s ok"):
+            with self.assertRaises(ValueError):
+                require_work("graphics", output.replace(bad, ""), pixels=True)
+        with self.assertRaises(ValueError):
+            require_work("graphics", output + "direct 32/32\n", pixels=True)
+
     def test_bidirectional_prefetch(self):
         require_work("prefetch", "mode=both bytes=16777216 base=0x1000 rounds=100\npass=100 verified\n")
 

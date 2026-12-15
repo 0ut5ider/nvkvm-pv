@@ -6,6 +6,7 @@ import concurrent.futures
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import time
 
@@ -48,10 +49,24 @@ def guest(node, script):
 
 
 def exercise(role):
-    output = guest(nodes[role], IDENTITY + ENV + JOBS[role])
+    script = ENV + JOBS[role]
+    if args.graphics_dir:
+        script = "set -eu\n" + JOBS[role]
+        if role == "graphics":
+            script = f"""set -eu
+cd -- {shlex.quote(args.graphics_dir)}
+export LD_LIBRARY_PATH="$PWD/usr/lib/x86_64-linux-gnu"
+export OCL_ICD_VENDORS="$PWD/etc/OpenCL/vendors"
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+export XDG_RUNTIME_DIR="$PWD"
+timeout -k 3 60 ./egl-test 200 10000
+timeout -k 3 60 ./cltest
+timeout -k 3 60 ./pixels
+"""
+    output = guest(nodes[role], IDENTITY + script)
     if not output.startswith(identities[role]):
         raise RuntimeError(f"{role} boot or module changed")
-    require_work(role, output)
+    require_work(role, output, pixels=bool(args.graphics_dir))
     return output
 
 
@@ -111,6 +126,7 @@ if __name__ == "__main__":
     parser.add_argument("--agent", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--graphics-dir", help="Guest probe directory for the Phase C pixel test")
     parser.add_argument("--seconds", type=int, required=True, choices=(60, 7200, 43200))
     for role in ("graphics", "compute"):
         parser.add_argument("--" + role, nargs=2, required=True, metavar=("DIR", "VMID"))

@@ -15,9 +15,12 @@ PROBES = ("gpu cuda first cpu egl opencl clcompute vulkan encode decode hflip "
           "hwupload,hflip_vulkan,hwdownload,format=yuv420p inference prefetch recovery").split()
 
 
-def require_work(role, output):
+def require_work(role, output, *, pixels=False):
     lines = output.splitlines()
-    if "FAIL" in output or any(lines.count(key) != 1 for key in WORK[role]):
+    required = WORK[role]
+    if role == "graphics" and pixels:
+        required = required + ["direct 32/32", "pack buffer 32/32"]
+    if "FAIL" in output or any(lines.count(key) != 1 for key in required):
         raise ValueError(f"Incomplete {role} result: {output[-400:]}")
     if role == "graphics" and "[egl] renderer: NVIDIA" not in output:
         raise ValueError("Missing NVIDIA renderer")

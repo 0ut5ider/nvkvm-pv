@@ -15,6 +15,15 @@ python3 endurance.py --agent ../agent.py --version "$SRCVERSION" \
   --out smoke --seconds 60
 ```
 
+For the Phase C package run add `--graphics-dir /var/tmp/qual.XXXXXXXX`
+with the actual private directory on the graphics guest. Put egl-test,
+cltest and pixels there. Build them from tests/perf/apps/egl_offscreen.c,
+tests/repro/opencl_readback.c and tests/integration/desktop/gl_pixels.c.
+Use the installed NVIDIA EGL vendor file and extract the matching NVIDIA
+OpenCL ICD and NVVM packages into that directory. The other guests use
+their installed libraries. Each round must also pass 32 direct and 32
+buffer reads. Use `require_work(role, output, pixels=True)` for replay.
+
 For the separate Phase C video test, replace `--prefetch` with `--video`.
 That guest also needs FFmpeg and the HEVC reference clip.
 
