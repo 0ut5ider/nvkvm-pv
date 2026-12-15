@@ -55,6 +55,12 @@ system settings. They keep captures and logs on disk.
   CUDA readbacks. It does not exercise NVENC.
 * Run `bash encode.sh` to encode 1800 synthetic frames with NVENC and
   decode the output with CUVID. This checks frame count and motion.
+* Run `bash encode-segments.sh` with FFmpeg and ffprobe to test a
+  continuous recording split into 96 three-second Matroska files.
+  It checks packet counts, decodes the first frame of each file
+  independently and checks 17280 frames with CUVID across the list.
+  This exercises one encoder start. It cannot qualify repeated starts.
+  Keep at least 300 MiB free in /var/tmp for the files and checksums.
 * Run `dbus-run-session -- bash obs.sh` with the same GNOME packages
   and OBS Studio 30. Start OBS with an empty profile once first. The test
   reads the default Untitled scene and uses a private configuration.
