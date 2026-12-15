@@ -23,6 +23,15 @@ system settings. They keep captures and logs on disk.
   seconds 1 through 14. The slowest percent rate is the reciprocal of
   the mean of the longest 1% of intervals. It does not measure the
   frame rate of the GL window or input latency.
+* Run `dbus-run-session -- bash rdp-input.sh` as a normal user in a
+  disposable desktop guest. Add Weston with the RDP backend and
+  weston-eventdemo, XWayland, mesa-utils, xwininfo, xfreerdp3,
+  OpenSSL, iproute2, python3-dbus and libXtst to the GNOME setup.
+  The test uses a private GNOME display, a temporary certificate and
+  port 3393 on IPv4 loopback. It enables the clipboard channel in that
+  session. It checks keyboard, pointer and button events at the remote
+  application and checks that the port closes. Keep the printed
+  directory private because it contains the test certificate key.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,
   XWayland and mesa-utils. This diagnostic uses a fresh profile and
