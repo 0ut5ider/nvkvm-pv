@@ -23,6 +23,13 @@ system settings. They keep captures and logs on disk.
   seconds 1 through 14. The slowest percent rate is the reciprocal of
   the mean of the longest 1% of intervals. It does not measure the
   frame rate of the GL window or input latency.
+* Run `dbus-run-session -- bash chromium.sh` only in a disconnected
+  disposable guest with the GNOME dependencies, Chromium, procps,
+  XWayland and mesa-utils. This diagnostic uses a fresh profile and
+  a local WebGL 2 page. It checks 30 readbacks, two screen colors and
+  the GPU process seccomp mode. Mode 2 alone cannot certify a sandbox.
+  Chromium 156 currently fails this check on 9024. Keep this configuration
+  out of general browsing.
 * Run `dbus-run-session -- bash freecad.sh` with the GNOME dependencies,
   FreeCAD 1.0, XWayland, mesa-utils and NVIDIA GLX. This checks a solid
   with a through hole, resizes the window and saves two views. The test
