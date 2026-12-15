@@ -30,7 +30,10 @@ system settings. They keep captures and logs on disk.
 * Run `bash inference.sh` with the llama.cpp b8648 Vulkan binaries and
   Qwen model. Set LLAMA_DIR and MODEL for other absolute paths. On our
   595.91.07 image the Vulkan loader also required the NVIDIA EGL vendor
-  installation. This benchmark does not verify generated answers.
+  installation. For CUDA, set DEVICE=CUDA0, point LLAMA_DIR at a CUDA
+  build of llama-bench and set MODEL to the absolute Qwen path. Make
+  the CUDA runtime and cuBLAS libraries available to the loader.
+  This benchmark does not verify generated answers.
 * Run `bash decode.sh` with the reference HEVC clip and kf-residency
   at the paths in the script. It checks all eight frame digests and
   CUDA readbacks. It does not exercise NVENC.
