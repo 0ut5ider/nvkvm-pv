@@ -1,0 +1,16 @@
+# ABOUTME: Prepare the tested pve01 budget before ordinary guest autostart.
+# ABOUTME: Preserve the pool inode on service stop while QEMU holds leases.
+[Unit]
+Description=Prepare the 9 GiB guest GPU pool on pve01
+Before=pve-guests.service
+
+[Service]
+Type=oneshot
+RuntimeDirectory=nvkvm
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /usr/local/libexec/nvkvm-pve-pool.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=pve-guests.service

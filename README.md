@@ -94,6 +94,11 @@ Append `,vram-mib=4096,vram-pool=/run/nvkvm/gpu0.pool` to the
 `virtio-nvgpu-pci-non-transitional` device. Use the same pool path for
 every VM on that GPU. Omit both properties to disable budgeting.
 
+The staged [Proxmox boot helper](packaging/nvkvm-pve-pool.service)
+uses this path and a fixed 9216 MiB budget for one 10 GiB card.
+It expects QEMU to run as root. See the [boot checks and limits](docs/investigations/guest-stability/2026-12-15-proxmox.md#preparing-the-pool-before-autostart)
+before using it. The trial QEMU package does not install this helper.
+
 QEMU reserves the budget at startup using Linux file locks. It rejects
 requests that exceed the remaining pool. The device tracks NVIDIA video
 memory allocations across guest processes and reports a reduced capacity.
