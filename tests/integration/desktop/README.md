@@ -33,6 +33,16 @@ system settings. They keep captures and logs on disk.
   before and after reconnecting to the same application. It also
   checks that the port closes. Keep the printed
   directory private because it contains the test certificate key.
+* To measure a remote desktop session, use a dedicated 1280 by 720
+  Xvfb display on the client. Run FreeRDP there at the same resolution.
+  After the client connects, run `python3 rdp_colors.py` in the remote
+  Wayland session with Python GObject bindings and GTK 3. Check that
+  the window fills the remote display. Focus the FreeRDP window on
+  the client, then run `python3 rdp_response.py` on that Xvfb display
+  with xdotool and Pillow built with XCB. The script clicks the window
+  and sends 30 spaces. Keep other windows off this display. The script
+  saves unexpected.png on timeout. Verify 30 key events in the guest
+  log. Times include key injection and screen capture on the client.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,
   XWayland and mesa-utils. This diagnostic uses a fresh profile and
