@@ -100,7 +100,9 @@ It expects QEMU to run as root. The same Python helper can run as a
 Proxmox guest hook to reject a missing or wrong-sized pool, a stale
 pool path or a missing budget on the staged GPU device.
 See the [boot checks and limits](docs/investigations/guest-stability/2026-12-15-proxmox.md#preparing-the-pool-before-autostart)
-before using it. The trial QEMU package does not install the service or hook.
+before using it. The [local release builder](docs/investigations/guest-stability/2026-12-15-proxmox.md#staged-host-packages)
+pairs the tested QEMU package with a separate pool package and retains
+stock QEMU for rollback. Installation leaves activation to the operator.
 
 QEMU reserves the budget at startup using Linux file locks. It rejects
 requests that exceed the remaining pool. The device tracks NVIDIA video
