@@ -96,8 +96,10 @@ every VM on that GPU. Omit both properties to disable budgeting.
 
 The staged [Proxmox boot helper](packaging/nvkvm-pve-pool.service)
 uses this path and a fixed 9216 MiB budget for one 10 GiB card.
-It expects QEMU to run as root. See the [boot checks and limits](docs/investigations/guest-stability/2026-12-15-proxmox.md#preparing-the-pool-before-autostart)
-before using it. The trial QEMU package does not install this helper.
+It expects QEMU to run as root. The same Python helper can run as a
+Proxmox guest hook to reject starts with a missing or wrong-sized pool.
+See the [boot checks and limits](docs/investigations/guest-stability/2026-12-15-proxmox.md#preparing-the-pool-before-autostart)
+before using it. The trial QEMU package does not install the service or hook.
 
 QEMU reserves the budget at startup using Linux file locks. It rejects
 requests that exceed the remaining pool. The device tracks NVIDIA video

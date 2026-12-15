@@ -31,6 +31,16 @@ class PoolBootTest(unittest.TestCase):
         self.assertEqual(self.pool.stat().st_size, 9216)
         self.assertEqual(self.pool.stat().st_mode & 0o777, 0o600)
 
+    def test_hook_does_not_create_a_pool_or_block_shutdown(self):
+        for phase in ("post-start", "pre-stop", "post-stop"):
+            result = subprocess.run(
+                [sys.executable, str(HELPER), "999042", phase],
+                env={"RUNTIME_DIRECTORY": str(self.pool.parent)},
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(self.pool.exists())
+
     def test_rejects_an_existing_shared_file(self):
         self.pool.write_bytes(bytes(9216))
         self.pool.chmod(0o666)
