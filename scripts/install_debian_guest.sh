@@ -47,7 +47,9 @@ depmod -a "$kernel"
 [[ $(modinfo -n nvkvm_guest) == "$module" ]]
 update-initramfs -u -k "$kernel"
 unmkinitramfs "$initrd" "$work/check"
-cmp "$policy" "$work/check/main$policy"
+image=$work/check
+if [[ -d $image/main ]]; then image=$image/main; fi
+cmp "$policy" "$image$policy"
 modprobe -n -v nvidia | grep -F 'install /bin/false'
 modprobe nvkvm_guest
 udevadm settle
