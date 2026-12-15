@@ -29,8 +29,9 @@ system settings. They keep captures and logs on disk.
   OpenSSL, iproute2, python3-dbus and libXtst to the GNOME setup.
   The test uses a private GNOME display, a temporary certificate and
   port 3393 on IPv4 loopback. It enables the clipboard channel in that
-  session. It checks keyboard, pointer and button events at the remote
-  application and checks that the port closes. Keep the printed
+  session. It checks pointer movement, a focus click and keyboard events
+  before and after reconnecting to the same application. It also
+  checks that the port closes. Keep the printed
   directory private because it contains the test certificate key.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,

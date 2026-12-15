@@ -1,6 +1,6 @@
 #!/bin/bash
 # ABOUTME: Exercise loopback FreeRDP in a private GNOME session.
-# ABOUTME: Check remote key transitions, pointer movement and a click.
+# ABOUTME: Check input before and after reconnecting to the same application.
 set -euo pipefail
 [[ $EUID != 0 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || exit 2
 umask 077
@@ -15,6 +15,7 @@ gnome-shell --sm-disable --wayland --headless --wayland-display="$WAYLAND_DISPLA
 p=$!
 clients=("$p")
 cleanup() {
+    if [[ -n ${rdp:-} ]]; then kill "$rdp" 2>/dev/null || true; fi
     kill "${clients[@]}" 2>/dev/null || true
     wait || true
 }
@@ -40,16 +41,24 @@ kill -0 "$server"
 grep 'GL renderer:.*NVIDIA' weston.log
 [[ $(ss -H -ltn 'sport = :3393' | awk '{print $4}') == 127.0.0.1:3393 ]]
 FINGER=$(openssl x509 -in cert.pem -noout -fingerprint -sha256 |cut -d= -f2|tr -d : |tr A-F a-f)
-xfreerdp3 /v:127.0.0.1:3393 /cert:fingerprint:sha256:"$FINGER" /sec:tls /size:1280x720 /u:"$(id -un)" /p: +clipboard /log-level:INFO >client.log 2>&1 &
-rdp=$!
-clients+=("$rdp")
-sleep 3
-WAYLAND_DISPLAY=rdp-test stdbuf -oL weston-eventdemo --width=1200 --height=650 >events.log 2>&1 &
-clients+=("$!")
-sleep 3
-if ! kill -0 "$rdp"; then tail -18 client.log; exit 1;fi
-xwininfo -root -tree |grep -i freerdp
-python3 - <<'PY'
+for attempt in 1 2; do
+    echo "connection $attempt"
+    xfreerdp3 /v:127.0.0.1:3393 /cert:fingerprint:sha256:"$FINGER" /sec:tls /size:1280x720 /u:"$(id -un)" /p: +clipboard /log-level:INFO >"client-$attempt.log" 2>&1 &
+    rdp=$!
+    sleep 3
+    if [[ $attempt == 1 ]]; then
+        start=0
+        WAYLAND_DISPLAY=rdp-test stdbuf -oL weston-eventdemo --width=1200 --height=650 >events.log 2>&1 &
+        app=$!
+        clients+=("$app")
+    else
+        start=$(wc -l <events.log)
+    fi
+    kill -0 "$app"
+    sleep 3
+    if ! kill -0 "$rdp"; then tail -18 "client-$attempt.log"; exit 1;fi
+    xwininfo -root -tree |grep -i freerdp
+    python3 - <<'PY'
 import ctypes as c
 import time
 import dbus
@@ -67,8 +76,6 @@ def tap(n):
 try:
     tap(0xff1b)
     time.sleep(1)
-    for char in "kayfabe":
-        tap(ord(char))
     x = c.CDLL("libX11.so.6")
     x.XOpenDisplay.restype = c.c_void_p
     d = c.c_void_p(x.XOpenDisplay(None))
@@ -85,17 +92,21 @@ try:
         x.XSync(d,0)
         time.sleep(.1)
     x.XCloseDisplay(d)
+    # A new remote seat needs a click to focus the existing window.
+    for char in "kayfabe":
+        tap(ord(char))
     time.sleep(1)
 finally:
     s.Stop()
 PY
-timeout 6 gnome-screenshot -f "$PWD/input.png"
-cat events.log
-python3 - <<'PY'
+    timeout 6 gnome-screenshot -f "$PWD/input-$attempt.png"
+    tail -n "+$((start+1))" events.log | tee "input-$attempt.log"
+    python3 - "input-$attempt.log" <<'PY'
 from pathlib import Path
 import re
+import sys
 
-log = Path("events.log").read_text()
+log = Path(sys.argv[1]).read_text()
 keys = re.findall(r"unicode: (\d+), state: (pressed|released)", log)
 actual = [(chr(int(k)), state) for k, state in keys if 32 <= int(k) < 127]
 expected = [(k, state) for k in "kayfabe" for state in ("pressed", "released")]
@@ -107,6 +118,12 @@ if len(set(motion)) < 2:
 if re.findall(r"button: 272, state: (\w+)", log) != ["pressed", "released"]:
     raise SystemExit("Missing left click")
 PY
+    kill "$rdp"
+    wait "$rdp" || true
+    rdp=
+    sleep 2
+    kill -0 "$app"
+done
 cleanup
 trap - EXIT
 [[ -z $(ss -H -ltn 'sport = :3393') ]]
