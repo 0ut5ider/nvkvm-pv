@@ -406,3 +406,17 @@ The queued pipeline uses a two-buffer GStreamer queue immediately
 before videoconvert. Both paths send the same NV12 format to FFmpeg.
 The printed rate includes startup and shutdown. Compare the counts
 over the fixed 20-second capture window separately.
+
+### Compare capture rates with two virtual display timings
+
+Run `python3 capture_rates.py /path/to/evidence/phase-c/stage80/[cdef]`.
+The checker validates CUDA overlap, the reported display refresh interval,
+the negotiated capture caps and the recorded stage sequence. The idle
+row measures a rendering client before screen capture starts. Raw counts
+BGRx buffers before color conversion. NV12 counts buffers after conversion.
+The probe uses a GStreamer sink that discards frames. It measures throughput
+and cannot check image content. Each capture uses a new Mutter session.
+
+Use `python3 stream_gaps.py /path/to/evidence/phase-c/live80/h80[ab]`
+to check the corresponding three-guest transfers. This checker also
+compares the requested refresh rate with the Wayland presentation trace.

@@ -58,6 +58,14 @@ def check(directory):
     events = read("events")
     if ".set_barrier(" not in events or ".set_timestamp(" not in events:
         raise ValueError("missing native timing requests")
+    if label.startswith("damage"):
+        display = re.search(r"--virtual-monitor=1280x720@(60|120)\b", pipeline)
+        feedback = re.findall(r"\.presented\(\d+, \d+, \d+, (\d+),", events)
+        if not display or not feedback or any(
+            abs(int(interval) - 1e9 / int(display[1])) > 1 for interval in feedback
+        ):
+            raise ValueError("unexpected virtual refresh interval")
+        label += f" {display[1]} Hz"
     submitted = [float(line[1:line.index("]")]) for line in events.splitlines()
                  if ".attach(wl_buffer" in line]
     frames = read("decoded.md5").splitlines()
