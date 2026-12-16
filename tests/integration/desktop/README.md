@@ -588,3 +588,17 @@ both ends of the stereo stream. It measures energy at 440 Hz on the
 left and 880 Hz on the right in 100 ms windows. It also checks for
 internal runs of at least 10 ms of digital silence across both channels.
 The first and last silence intervals are outside this gap check.
+
+### Measure sound relative to picture
+
+Run `python3 -B rdp_sync.py "$EVIDENCE/av102/f102"` from this directory.
+Each trial from b102 onward includes the stimulus (colors.py), desktop
+setup (server.sh), viewer commands (run), receiver (monitor.py) and
+screen probe (measure.py). Use fresh guest paths and the current test
+certificate fingerprint for a new run.
+
+The checker expects eight verified Qwen answers and three connections
+with 30 alternating clicks and keys each. Each input changes the color
+and swaps the louder stereo channel. Positive delays mean the receiver
+read the changed audio after it detected the color. Inspect the reported
+gaps separately. Timing checks can pass with gaps in playback.

@@ -8,7 +8,7 @@ import sys
 from generation_stream import check_answers
 
 
-def check(root, sessions):
+def check(root, sessions, jobs=6):
     def read(name):
         return (root / name).read_text()
 
@@ -71,7 +71,7 @@ def check(root, sessions):
     if actual != app:
         raise ValueError("application state did not continue across reconnects")
     print("Qwen jobs within client span including disconnects",
-          check_answers(read("peer.log"), 6, float(stamps[0])+1, float(stamps[-1])-1))
+          check_answers(read("peer.log"), jobs, float(stamps[0])+1, float(stamps[-1])-1))
 
 
 if __name__ == "__main__":
