@@ -46,9 +46,12 @@ CTRL_GATE_DEPS = ../../src/qemu/nvkvm_ctrl_allowlist.h
 
 all: test_objects test_handle mock_stub test_isolate test_tables test_open_scm test_ctrl_gate test_nvkms_allowlist test_stub_ptr_sanitize test_kvm_slot test_stub_window test_drm_devinfo test_r1_type_dev test_transport_ready test_relay_state test_relay_clip test_relay_wiring test_relay_bufmap test_uidmap
 
-all run: test_vram test_clients
+all run: test_vram test_clients test_evt_queue
 
 test_clients: test_clients.c ../../src/qemu/nvkvm_clients.h
+	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
+
+test_evt_queue: test_evt_queue.c ../../src/qemu/nvkvm_evt_queue.h
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 
 test_isolate test_objects test_handle: ../../src/qemu/nvkvm_clients.h
@@ -237,6 +240,7 @@ run: test_objects test_handle test_isolate test_tables test_open_scm test_ctrl_g
 	./test_objects
 	./test_vram
 	./test_clients
+	./test_evt_queue
 	./test_dispatch
 	./test_frontend
 	./test_handle
@@ -268,7 +272,7 @@ check:
 
 clean:
 	rm -f test_vram
-	rm -f test_clients
+	rm -f test_clients test_evt_queue
 	rm -f test_uidmap test_objects test_handle mock_stub test_isolate test_tables test_open_scm test_ctrl_gate test_nvkms_allowlist test_stub_ptr_sanitize test_kvm_slot test_stub_window test_drm_devinfo test_r1_type_dev test_relay_state test_relay_clip test_relay_wiring test_relay_bufmap \
 	      stub_sanitize.inc kvm_slot_pool.inc stub_window.inc win_alloc.inc \
 	      drm_param_structs.inc r1_type_dev.inc r1_stub_type_dev.inc \

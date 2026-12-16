@@ -800,38 +800,66 @@ struct nvkvm_evt_push {
 	uint32_t     revents;
 };
 
+/* Deliver queued poll events while the guest has vq_evt buffers posted. */
+static void nvkvm_evt_flush(VirtIONvgpu *nv)
+{
+	bool pushed = false;
+
+	while (nv->evt_pending.len) {
+		VirtQueueElement *elem = virtqueue_pop(nv->vq_evt, sizeof(*elem));
+		if (!elem)
+			break;
+		NvkvmEvt e = nvkvm_evt_queue_front(&nv->evt_pending);
+		struct nvkvm_evt_poll msg = {
+			.isolate_id = cpu_to_le32(e.isolate_id),
+			.handle_id  = cpu_to_le32(e.handle_id),
+			.events     = cpu_to_le32(e.revents),
+			.type       = cpu_to_le32(NVKVM_EVT_TYPE_POLL),
+		};
+		virtqueue_push(nv->vq_evt, elem,
+			       iov_from_buf(elem->in_sg, elem->in_num, 0,
+					    &msg, sizeof(msg)));
+		g_free(elem);
+		nvkvm_evt_queue_pop(&nv->evt_pending);
+		nv->evt_poll_sent++;
+		pushed = true;
+	}
+	if (pushed)
+		virtio_notify(VIRTIO_DEVICE(nv), nv->vq_evt);
+}
+
+/*
+ * Queue one poll event and deliver what the posted buffers allow.  With no
+ * free buffer the event waits until the guest recycles one
+ * (nvkvm_evt_handler).  This used to drop the event, under a comment that
+ * called the drop recoverable because the guest would re-arm and the host
+ * fd re-fire.  Neither happens: the stub disarms the fd when it sends the
+ * event, and the guest re-arms only after nvkvm_evt_deliver() clears
+ * poll_armed.  One drop therefore removed the fast wakeup from that fd for
+ * the rest of its life.
+ */
 static void nvkvm_evt_push_bh(void *opaque)
 {
 	struct nvkvm_evt_push *p = opaque;
-	VirtQueueElement *elem = virtqueue_pop(p->nv->vq_evt, sizeof(*elem));
-	if (elem) {
-		struct nvkvm_evt_poll msg = {
-			.isolate_id = cpu_to_le32(p->isolate_id),
-			.handle_id  = cpu_to_le32(p->handle_id),
-			.events     = cpu_to_le32(p->revents),
-			.type       = cpu_to_le32(NVKVM_EVT_TYPE_POLL),
-		};
-		virtqueue_push(p->nv->vq_evt, elem,
-			       iov_from_buf(elem->in_sg, elem->in_num, 0,
-					    &msg, sizeof(msg)));
-		virtio_notify(VIRTIO_DEVICE(p->nv), p->nv->vq_evt);
-		g_free(elem);
-		p->nv->evt_poll_sent++;
-	} else {
-		/* No pre-posted evt buffer free right now.  The comment that stood
-		 * here called this recoverable because "the guest re-arms its poll
-		 * and the still-readable host fd re-fires".  Neither holds: the
-		 * stub disarmed the fd when it sent this event, and the guest only
-		 * re-arms after nvkvm_evt_deliver() clears poll_armed, which this
-		 * drop prevents.  Logged always (first 16, then every power of two)
-		 * so a stall can be matched against drops without NVKVM_DEBUG. */
-		uint64_t n = ++p->nv->evt_poll_dropped;
-		if (n <= 16 || !(n & (n - 1)))
-			fprintf(stderr, "nvkvm: vq_evt full, dropped poll-event "
-				"iso=%u h=%u (dropped=%" PRIu64 " sent=%" PRIu64 ")\n",
-				p->isolate_id, p->handle_id, n, p->nv->evt_poll_sent);
+	VirtIONvgpu *nv = p->nv;
+
+	if (nv->evt_live) {
+		NvkvmEvt e = { p->isolate_id, p->handle_id, p->revents };
+		if (!nvkvm_evt_queue_add(&nv->evt_pending, e))
+			fprintf(stderr, "nvkvm: out of memory, lost poll-event "
+				"iso=%u h=%u\n", p->isolate_id, p->handle_id);
+		nvkvm_evt_flush(nv);
+		if (nv->evt_pending.len)
+			nv->evt_poll_deferred++;
 	}
 	g_free(p);
+}
+
+/* The guest kicks vq_evt after it recycles buffers: deliver what waited. */
+static void nvkvm_evt_handler(VirtIODevice *vdev, VirtQueue *vq)
+{
+	(void)vq;
+	nvkvm_evt_flush(VIRTIO_NVGPU(vdev));
 }
 
 void nvkvm_virtio_push_evt(VirtIONvgpu *nv, uint32_t isolate_id,
@@ -1371,7 +1399,8 @@ static void virtio_nvgpu_device_realize(DeviceState *dev, Error **errp)
 
 	nv->vq_tx  = virtio_add_queue(vdev, 256, nvkvm_tx_handler);
 	nv->vq_rx  = virtio_add_queue(vdev, 256, NULL);
-	nv->vq_evt = virtio_add_queue(vdev, 64,  NULL);
+	nv->evt_live = true;
+	nv->vq_evt = virtio_add_queue(vdev, 64,  nvkvm_evt_handler);
 
 	/* Probe host NVIDIA driver version */
 	fd = open("/dev/nvidiactl", O_RDWR | O_CLOEXEC);
@@ -1511,8 +1540,8 @@ static void virtio_nvgpu_device_realize(DeviceState *dev, Error **errp)
 
 	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-sent",
 				       &nv->evt_poll_sent, OBJ_PROP_FLAG_READ);
-	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-dropped",
-				       &nv->evt_poll_dropped, OBJ_PROP_FLAG_READ);
+	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-deferred",
+				       &nv->evt_poll_deferred, OBJ_PROP_FLAG_READ);
 
 	/* #66 admin subdevice (lazy; for GET_PID_INFO per-process VRAM) */
 	pthread_mutex_init(&nv->admin_lock, NULL);
@@ -1665,6 +1694,8 @@ static void virtio_nvgpu_device_unrealize(DeviceState *dev)
 
 	/* Tear down isolates and handles before shared memory */
 	nvkvm_isolate_table_fini(&nv->isolates);
+	nv->evt_live = false;
+	nvkvm_evt_queue_free(&nv->evt_pending);
 	if (nv->vram.limit) {
 		vram_destroy(&nv->vram);
 		close(nv->vram_fd);

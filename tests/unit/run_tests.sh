@@ -68,6 +68,7 @@ declare -A TALLY_SUITES=(
 # Suites with their own ad-hoc output.  Value is a line that must appear.
 declare -A MARKER_SUITES=(
     [test_clients]="test_clients passed"
+    [test_evt_queue]="test_evt_queue passed"
     [test_vram]="test_vram passed"
     [test_uidmap]="test_uidmap passed"
     [test_open_scm]="ALL OPEN_SCM TESTS PASSED"
@@ -138,7 +139,7 @@ ISOLATE_ENV_DEPENDENT=""
 
 ALL_BINARIES="test_uidmap test_objects test_handle test_isolate test_tables test_open_scm test_ctrl_gate test_nvkms_allowlist test_stub_ptr_sanitize test_kvm_slot test_stub_window test_drm_devinfo test_r1_type_dev test_transport_ready test_relay_state test_relay_clip test_relay_wiring test_relay_bufmap mock_stub"
 
-ALL_BINARIES+=" test_vram test_clients"
+ALL_BINARIES+=" test_vram test_clients test_evt_queue"
 rc=0
 fail() { echo "  FAIL: $*"; rc=1; }
 build_failed=0

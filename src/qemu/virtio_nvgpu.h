@@ -70,6 +70,7 @@
 #include "nvkvm_isolate.h"
 #include "nvkvm_vram.h"
 #include "nvkvm_clients.h"
+#include "nvkvm_evt_queue.h"
 
 /* ── Device constants ────────────────────────────────────────────────────── */
 
@@ -316,14 +317,20 @@ typedef struct VirtIONvgpu {
 	char               *isolate_mode_active;
 
 	/*
-	 * Poll-event relay counters (#127), read-only QOM properties
-	 * "evt-poll-sent" and "evt-poll-dropped".  A dropped event is a wakeup
-	 * the guest never receives: the stub has already disarmed that host fd
-	 * and the guest still holds poll_armed, so nothing re-arms it.  Only the
-	 * device BH writes these, under the BQL.
+	 * Poll events waiting for a free vq_evt buffer (#127).  An event that
+	 * finds no buffer must not be dropped: the stub has already disarmed
+	 * that host fd and the guest still holds poll_armed, so nothing would
+	 * ever re-arm it.  See nvkvm_evt_queue.h.  Flushed when the guest
+	 * recycles buffers.  Main loop only, under the BQL.
+	 *
+	 * Counters, as read-only QOM properties on the virtio backend:
+	 * evt-poll-sent (delivered), evt-poll-deferred (found no buffer and
+	 * waited in evt_pending).
 	 */
+	NvkvmEvtQueue       evt_pending;
+	bool                evt_live;   /* false once unrealized */
 	uint64_t            evt_poll_sent;
-	uint64_t            evt_poll_dropped;
+	uint64_t            evt_poll_deferred;
 
 	/* Mmap window: GPA range for GPU memory mappings */
 	uint64_t            mmap_win_gpa;

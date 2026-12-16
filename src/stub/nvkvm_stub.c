@@ -89,6 +89,9 @@
 #ifndef ENOTSUP
 #define ENOTSUP  95  /* EOPNOTSUPP */
 #endif
+#ifndef ENOSPC
+#define ENOSPC   28
+#endif
 
 /* From <asm-generic/fcntl.h> + <linux/fcntl.h>. */
 #ifndef O_RDWR
@@ -764,19 +767,31 @@ static int      poll_fds[NVKVM_POLL_MAX];
 static uint32_t poll_handles[NVKVM_POLL_MAX];
 static int      poll_n;
 
-static void poll_arm(uint32_t handle_id)
+/*
+ * Add handle_id's fd to the background poll set.  Returns 0 when the fd is
+ * armed (or already was), -EBADF for a handle this stub does not hold and
+ * -ENOSPC when the set is full.  The command used to reply OK for all three,
+ * so the guest kept poll_armed set for an arm that never took and that fd
+ * lost its fast wakeup for good.  An error reply lets the guest clear
+ * poll_armed and fall back to its poll timeout for this one wait.
+ */
+static int poll_arm(uint32_t handle_id)
 {
 	int fd = handle_lookup(handle_id);
-	if (fd < 0) return;
+	if (fd < 0)
+		return -EBADF;
+	int ret = -ENOSPC;
 	fs_mutex_lock(&poll_lock);
 	for (int i = 0; i < poll_n; i++)
-		if (poll_handles[i] == handle_id) { fs_mutex_unlock(&poll_lock); return; }
+		if (poll_handles[i] == handle_id) { fs_mutex_unlock(&poll_lock); return 0; }
 	if (poll_n < NVKVM_POLL_MAX) {
 		poll_fds[poll_n]     = fd;
 		poll_handles[poll_n] = handle_id;
 		poll_n++;
+		ret = 0;
 	}
 	fs_mutex_unlock(&poll_lock);
+	return ret;
 }
 
 static void poll_disarm(uint32_t handle_id)
@@ -3267,9 +3282,14 @@ static int stub_dispatch_cmd(union stub_cmd *c, struct msghdr *msg_hdr, long n)
 	case ISOLATE_CMD_POLL:
 		/* #127: arm the host os-event fd; the reader loop ppoll()s it and
 		 * sends ISOLATE_RESP_POLL_EVENT when it fires. */
-		poll_arm(c->poll_cmd.handle_id);
-		send_ok();
+	{
+		int r = poll_arm(c->poll_cmd.handle_id);
+		if (r)
+			send_error(r);
+		else
+			send_ok();
 		return 0;
+	}
 	case ISOLATE_CMD_UNPOLL:
 		poll_disarm(c->unpoll_cmd.handle_id);
 		send_ok();
