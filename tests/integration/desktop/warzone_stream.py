@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import re
 
-from comfy_mixed import require
+from comfy_mixed import clock_bounds, prompts, prompt_windows, require
 from generation_stream import LIBRARY
 from rdp_game_rejoin import classify, responses
 from warzone_comfy import BEGIN, END, intervals, stats, submissions
@@ -31,10 +31,44 @@ def verify_frames(raw, recorded, rows, total):
     require(all(re.fullmatch(r"0x[a-f0-9]{8}", digest) for digest in raw), "invalid raw checksum")
 
 
-def report(root):
+def screen_changes(rows, starts):
+    ticks, changes, samples = [], [], []
+    previous = None
+    for stamp, a, b, crc in rows:
+        t = float(stamp)
+        require(0 <= t < 40 and (not ticks or ticks[-1] < t), "invalid screen timing")
+        require(0 <= int(crc) < 2**32, "invalid screen checksum")
+        if previous is not None and previous != crc:
+            changes.append(t)
+        previous = crc
+        ticks.append(t)
+        samples.append((t, f"frame {stamp} {stamp} {a} {b} {classify(float(a),float(b))}"))
+    require(ticks and ticks[0] < .7 and ticks[-1] >= 36.8, "incomplete screen samples")
+    for start in starts[::2]:
+        intervals(changes, start)
+    return samples, ticks, changes
+
+
+def check_overlap(root, reference, log):
+    _, ai, viewer = clock_bounds(root)
+    _, jobs = prompt_windows(root / "ai", prompts(reference, 12), 38)
+    first, = re.findall(r"^first ([\d.]+)$", log, re.M)
+    last, = re.findall(r"^last ([\d.]+) ", log, re.M)
+    left = float(first) + viewer[0]
+    right = float(last) + viewer[1]
+    require(jobs[0][0]+ai[1] < left < right < jobs[-1][1]+ai[0], "partial AI overlap")
+    count = sum(left < a+ai[0] and b+ai[1] < right for a, b in jobs)
+    require(count > 0, "no complete prompt during receiver session")
+    print(root.name, "complete prompts during receiver session", count)
+
+
+def report(root, reference=None):
     def read(name):
         return (root / name).read_text()
 
+    require((root / "ai").is_dir() == (reference is not None), "check AI reference argument")
+    if reference is not None:
+        check_overlap(root, reference, read("receiver.log"))
     require(read("trial.done").strip() == "0", "trial failed")
     log = read("desktop.log")
     game = read("cube.log")
@@ -72,6 +106,7 @@ def report(root):
     rows = [line.split() for line in read("frames").splitlines()]
     total = int(re.search(r"^total live (\d+)$", log, re.M)[1])
     verify_frames(raw, recorded, rows, total)
+    commands = samples.copy()
     ticks = []
     for i, (n, stamp, a, b, _) in enumerate(rows):
         t = float(stamp)
@@ -95,10 +130,24 @@ def report(root):
           *(round(n/duration, 2) for n in (game_count, decoded, changed)))
     print("decode gap median/p95/max ms", stats(gaps))
     print("menu median/p95/max ms", stats(delays), delays)
+    if "-f sdl2" in read("receiver"):
+        log = read("receiver.log")
+        require("Geometry: 1920x1080" in log and "Traceback" not in log, "viewer failed")
+        screen, times, changes = screen_changes(
+            [line.split() for line in read("screen.log").splitlines()], starts)
+        events = "\n".join(row for _, row in sorted(commands + screen))
+        visible, _, _ = responses(events, [k for k, code, state in expected if code == 65307 and state])
+        for name, values in (("samples", times), ("changes", changes)):
+            gaps = [gap for start in starts[::2] for gap in intervals(values, start)]
+            print("window", name, "per second", round((len(gaps)+6)/duration, 2),
+                  "gap median/p95/max ms", stats(gaps))
+        print("visible menu median/p95/max ms", stats(visible), visible)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--ai-reference", type=Path)
     parser.add_argument("trials", type=Path, nargs="+")
-    for path in parser.parse_args().trials:
-        report(path)
+    args = parser.parse_args()
+    for path in args.trials:
+        report(path, args.ai_reference)

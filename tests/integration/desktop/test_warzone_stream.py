@@ -2,10 +2,22 @@
 # ABOUTME: Reject a missing tail or changed frame even when FFmpeg exited normally.
 import unittest
 
-from warzone_stream import sequence, verify_frames
+from warzone_stream import screen_changes, sequence, verify_frames
 
 
 class LiveStream(unittest.TestCase):
+    def test_screen_samples(self):
+        rows = [(str(t), "58", "36", str(i)) for i, t in enumerate([.1, 2, 3, 37])]
+        _, ticks, changes = screen_changes(rows, [1])
+        self.assertEqual(ticks, [.1, 2, 3, 37])
+        self.assertEqual(changes, [2, 3, 37])
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            screen_changes(rows[:-1], [1])
+        with self.assertRaisesRegex(ValueError, "timing"):
+            screen_changes(rows[::-1], [1])
+        with self.assertRaisesRegex(ValueError, "motion"):
+            screen_changes([(*row[:3], "123") for row in rows], [1])
+
     def test_pan_keys(self):
         keys = sequence(True)
         self.assertEqual(len(keys), 96)

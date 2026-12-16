@@ -765,3 +765,26 @@ Use elapsed receiver time for rates. FFmpeg labels the raw input
 by frame index with the validated stream. The play intervals start
 one second after each resume command and end 3.9 seconds after it.
 The last stage here is a decoded probe, with no window or display.
+
+For the window113 trials, the receiver also displays the decoded image
+in an SDL2 window on a 1920 by 1080 virtual X server. A separate thread
+reads the screen, records the same two menu probes and checksums a
+480 by 160 grayscale band. Run the checker from this directory with
+the path to the local phase-c evidence directory in EVIDENCE.
+
+```sh
+python3 -B warzone_stream.py "$EVIDENCE/window113/fixed113b"
+python3 -B warzone_stream.py "$EVIDENCE/window113/busy113b" \
+  --ai-reference "$EVIDENCE/comfy104/b104"
+```
+
+The second command requires Pillow and must fail with "trial failed"
+after it checks the AI batch. The video stalled. The checker compares the first
+12 generated images to the idle reference and verifies all 38 outputs.
+It uses host clock bounds to check that the batch spans the receiver
+session. This interval includes stalls.
+The screen samples include X readback time. Compression can change a
+checksum on a stationary scene. Sample frequency limits the number
+of changes we can see. Use the menu transitions for response times.
+The sender and receiver scripts in each trial record the exact setup.
+They depend on private guest boot IDs and temporary paths.
