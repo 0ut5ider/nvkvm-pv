@@ -12,10 +12,14 @@ system settings. They keep captures and logs on disk.
   with video and render access. The script starts its own GNOME shell
   and runs the game without networking. It requests termination after
   30 seconds and checks the shutdown log. It counts Wayland commits
-  from seconds 5 to 25 after the first EGL commit. These counts do
+  with a newly attached buffer from seconds 5 to 25 after the first
+  such commit. These counts do
   not establish display rate or input latency. Set `WZ_BACKEND=vulkan`
-  to diagnose Vulkan startup. That mode returns 1 for startup failure
-  or 2 for manual inspection after a full run.
+  to test Vulkan instead of OpenGL ES. Before launching the VM,
+  verify that QEMU can open the NVIDIA modeset device (195,254)
+  in its launch namespace. Loading the module alone did not create
+  the device on pve01. A missing device can leave Vulkan compute
+  working while Wayland presentation fails.
 
 * Run `bash wayland.sh` on the desktop guest. Install Weston 14, FFmpeg,
   Python 3, glmark2-es2-wayland, libegl1, libegl-nvidia0, nvidia-egl-icd,

@@ -45,11 +45,12 @@ if [[ $rc != 124 ]]; then
     exit 1
 fi
 if [[ $backend == vulkan ]]; then
-    echo "Inspect $PWD/game.log manually. The commit counter requires EGL." >&2
-    exit 2
+    grep -F 'Picking device: NVIDIA' game.log
+    grep -F 'Using VMA allocator vulkanApiVersion:' game.log
+else
+    grep -F 'OpenGL Renderer: NVIDIA' game.log
+    grep -F 'OpenGL Version: OpenGL ES' game.log
 fi
-grep -F 'OpenGL Renderer: NVIDIA' game.log
-grep -F 'OpenGL Version: OpenGL ES' game.log
 grep -F 'Loading scenario file wrf/cam1/cam1a.gam' game.log
 grep -F 'shutting down graphics subsystem' game.log
 if grep -E '^(fatal|error) +\|' game.log; then exit 1; fi
@@ -57,11 +58,25 @@ python3 - <<'PY'
 import re
 import statistics
 
-pattern = re.compile(r'^\[\s*([\d.]+)\] \{EGLSurface\(\d+\)\} +-> wl_surface#(\d+)\.commit\(\)')
+# Vulkan can commit surface state twice for one buffer. Count only
+# commits with a new, non-null buffer attached since the last commit.
+pattern = re.compile(r'^\[\s*([\d.]+)\].*? -> wl_surface#(\d+)\.(attach|commit)\((.*)\)')
+pending = set()
+events = []
 with open("game.log") as log:
-    events = [match.groups() for line in log if (match := pattern.match(line))]
+    for line in log:
+        match = pattern.match(line)
+        if not match:
+            continue
+        timestamp, surface, action, args = match.groups()
+        if action == "attach" and args.startswith("wl_buffer#"):
+            pending.add(surface)
+        else:
+            if action == "commit" and surface in pending:
+                events.append((timestamp, surface))
+            pending.discard(surface)
 if len({surface for _, surface in events}) != 1:
-    raise SystemExit("expected one EGL surface")
+    raise SystemExit("expected one buffered game surface")
 times = [float(t) for t, _ in events]
 # Exclude startup and teardown. Use a fixed 20 seconds after warmup.
 if times[-1] - times[0] < 25000:
