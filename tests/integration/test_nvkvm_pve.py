@@ -39,6 +39,19 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(change({"hookscript": HOOK}, HOOK), ["--delete", "hookscript"])
 
 
+
+class PackageStatusTest(unittest.TestCase):
+    def test_held_and_unheld_packages_count_as_installed(self):
+        # pve01 holds pve-qemu-kvm; dpkg then reports "hold ok installed".
+        self.assertEqual(TOOL["parse_status"]("install ok installed 11.1.3-4"), "11.1.3-4")
+        self.assertEqual(TOOL["parse_status"]("hold ok installed 11.1.3-4+nvkvm3"), "11.1.3-4+nvkvm3")
+
+    def test_removed_or_broken_packages_do_not(self):
+        for out in ("deinstall ok config-files 1.0-7", "install ok half-configured 1.0", "", None):
+            with self.subTest(out=out):
+                self.assertIsNone(TOOL["parse_status"](out))
+
+
 class DriverTest(unittest.TestCase):
     SAMPLES = [
         ("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  595.91.07  Release Build  (root@pve01)\n",

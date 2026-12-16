@@ -82,11 +82,17 @@ def deb_field(path, field):
                           check=True).stdout.strip()
 
 
-def installed_version(package):
-    out = query(["dpkg-query", "-W", "-f=${Status} ${Version}", package])
-    if not out or not out.startswith("install ok installed"):
+def parse_status(out):
+    """Returns the version from dpkg-query "${Status} ${Version}", or None unless it is installed.
+    A held package reads "hold ok installed", so only the third word counts."""
+    words = (out or "").split()
+    if len(words) != 4 or words[1] != "ok" or words[2] != "installed":
         return None
-    return out.split()[-1]
+    return words[3]
+
+
+def installed_version(package):
+    return parse_status(query(["dpkg-query", "-W", "-f=${Status} ${Version}", package]))
 
 
 def split_args(args):
