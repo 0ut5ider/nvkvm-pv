@@ -211,6 +211,14 @@ system settings. They keep captures and logs on disk.
   the actual guest limit. Check free memory with nvidia-smi before
   and after the process. The script compares CPU and GPU output and
   checks live allocations against the first completed model run.
+  For timing comparisons, start a fresh process for each configuration.
+  Run the default first. Add `--sync-each` to measure a GPU wait after
+  each pass. Keep that flag and add `--empty-each` to release unused
+  blocks after each wait. For a separate uncached control, set
+  `PYTORCH_NO_CUDA_MEMORY_CACHING=1` for one process with `--sync-each`
+  alone. Repeat in reverse order. Compare median times for 500 passes.
+  Leave caching enabled for normal inference. Uncached runs can report
+  zero allocated bytes even while the model uses GPU memory.
 
 For an independent CUDA render run `BLENDER=/path/to/blender bash blender.sh`
 as a normal user. Upstream Blender 4.3.2 ships CUDA kernels for the 3080.
