@@ -182,8 +182,12 @@ system settings. They keep captures and logs on disk.
   The test checks packet production. Use encode.sh for decoded content.
 * Run `python3 nvenc_retry.py --jobs 320` to measure recovery on
   replayable 720p H.264 input. The test retries once in a new FFmpeg
-  process only for initialization error 20 with no output. It stops
-  on timeout, other errors, partial output or failed verification.
+  process for initialization error 20 with no output. The optional
+  `--low-latency` mode selects P4 at 6 Mbit/s with no B frames and
+  zero encoder delay. It also permits one retry for initialization
+  error 10 when the process ran for at least ten seconds and produced
+  no output. This time threshold is a heuristic. The test stops on
+  a subprocess timeout, other errors, partial output or failed verification.
   Each completed job must decode exactly 60 frames with at least 25 dB
   average peak signal-to-noise ratio per frame against the generated
   source. This threshold screens for gross corruption. Each attempt
@@ -486,3 +490,12 @@ offsets start at zero and use 32-bit units. The checker validates
 the thread and object identities, the initial zero state and the
 change counts. It reports an unchanged page as an observation.
 The media series stopped at its second encoder failure.
+
+Run `python3 -B encoder_session.py "$EVIDENCE/session92"` to compare
+each guest encode with the host's NVIDIA Management Library samples.
+The Boolean field reports whether any host sample had a positive FPS
+value. The two rows per group cover the two queue sites in the same
+jobs. Do not sum their counts. The host span starts at the end of the
+first active sample and ends at the start of the last active sample.
+The guest wait uses its own monotonic clock. Zero FPS samples alone
+cannot identify a failed start.

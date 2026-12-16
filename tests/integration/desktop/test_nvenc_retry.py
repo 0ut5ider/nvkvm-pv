@@ -30,6 +30,27 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(decode.kwargs["input"], b"video")
         self.assertEqual((self.folder / "1-1.log").read_bytes(), retry.ERROR)
 
+    def test_slow_error10_in_low_latency_mode(self):
+        scores = b"".join(f"n:{i} psnr_avg:40\n".encode() for i in range(1, 61))
+        self.run.side_effect = [result(244, error=retry.MEMORY_ERROR),
+                                result(0, b"video"), result(0, scores)]
+        with patch.object(retry.time, "monotonic", side_effect=[0, 10, 11, 12]):
+            self.assertEqual(retry.trial(self.folder, 1, True), 2)
+        first, second, _ = self.run.call_args_list
+        self.assertEqual(first, second)
+        self.assertEqual(first.args[0], retry.LOW_LATENCY)
+
+    def test_error10_boundaries(self):
+        for job, (mode, elapsed, data, rc) in enumerate([
+                (False, 11, b"", 244), (True, 9.99, b"", 244),
+                (True, 11, b"partial", 244), (True, 11, b"", -9)]):
+            self.run.reset_mock()
+            self.run.return_value = result(rc, data, retry.MEMORY_ERROR)
+            with patch.object(retry.time, "monotonic", side_effect=[0, elapsed]):
+                with self.assertRaises(RuntimeError):
+                    retry.trial(self.folder, job, mode)
+            self.assertEqual(self.run.call_count, 1)
+
     def test_no_third_attempt(self):
         self.run.return_value = result(171)
         with self.assertRaises(RuntimeError):
