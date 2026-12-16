@@ -204,7 +204,9 @@ Run the commands as root from the source directory.
    The nvidia-driver-cuda package supplies nvidia-smi in this release.
    Confirm that /etc/modprobe.d/nvidia.conf blacklists nouveau.
 
-3. Shut down the guest. Detach the repository and attach the virtual
+3. For automatic kernel rebuilds, follow the [DKMS package instructions](../../../packaging/guest/README.md)
+   after step 2. Use only one installation method. For a manual build,
+   shut down the guest. Detach the repository and attach the virtual
    GPU pair with a pool reservation. Boot the guest. From the source
    directory run the installer and compile the CUDA readback test.
 
