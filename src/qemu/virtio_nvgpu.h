@@ -315,6 +315,16 @@ typedef struct VirtIONvgpu {
 	 */
 	char               *isolate_mode_active;
 
+	/*
+	 * Poll-event relay counters (#127), read-only QOM properties
+	 * "evt-poll-sent" and "evt-poll-dropped".  A dropped event is a wakeup
+	 * the guest never receives: the stub has already disarmed that host fd
+	 * and the guest still holds poll_armed, so nothing re-arms it.  Only the
+	 * device BH writes these, under the BQL.
+	 */
+	uint64_t            evt_poll_sent;
+	uint64_t            evt_poll_dropped;
+
 	/* Mmap window: GPA range for GPU memory mappings */
 	uint64_t            mmap_win_gpa;
 	size_t              mmap_win_size;

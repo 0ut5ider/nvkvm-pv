@@ -816,12 +816,20 @@ static void nvkvm_evt_push_bh(void *opaque)
 					    &msg, sizeof(msg)));
 		virtio_notify(VIRTIO_DEVICE(p->nv), p->nv->vq_evt);
 		g_free(elem);
+		p->nv->evt_poll_sent++;
 	} else {
-		/* No pre-posted evt buffer free right now.  The guest re-arms its
-		 * poll and the still-readable host fd re-fires, so this is
-		 * recoverable (one missed wake, not a lost completion). */
-		NVKVM_DBG("nvkvm: vq_evt full, dropped poll-event iso=%u h=%u\n",
-			  p->isolate_id, p->handle_id);
+		/* No pre-posted evt buffer free right now.  The comment that stood
+		 * here called this recoverable because "the guest re-arms its poll
+		 * and the still-readable host fd re-fires".  Neither holds: the
+		 * stub disarmed the fd when it sent this event, and the guest only
+		 * re-arms after nvkvm_evt_deliver() clears poll_armed, which this
+		 * drop prevents.  Logged always (first 16, then every power of two)
+		 * so a stall can be matched against drops without NVKVM_DEBUG. */
+		uint64_t n = ++p->nv->evt_poll_dropped;
+		if (n <= 16 || !(n & (n - 1)))
+			fprintf(stderr, "nvkvm: vq_evt full, dropped poll-event "
+				"iso=%u h=%u (dropped=%" PRIu64 " sent=%" PRIu64 ")\n",
+				p->isolate_id, p->handle_id, n, p->nv->evt_poll_sent);
 	}
 	g_free(p);
 }
@@ -1500,6 +1508,11 @@ static void virtio_nvgpu_device_realize(DeviceState *dev, Error **errp)
 		object_property_add_str(OBJECT(dev), "isolate-mode-active",
 					nvkvm_get_isolate_mode_active, NULL);
 	}
+
+	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-sent",
+				       &nv->evt_poll_sent, OBJ_PROP_FLAG_READ);
+	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-dropped",
+				       &nv->evt_poll_dropped, OBJ_PROP_FLAG_READ);
 
 	/* #66 admin subdevice (lazy; for GET_PID_INFO per-process VRAM) */
 	pthread_mutex_init(&nv->admin_lock, NULL);
