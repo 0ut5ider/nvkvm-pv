@@ -36,6 +36,7 @@ def check(root):
     if len(rows) != 60:
         raise ValueError("incomplete receiver log")
     delays = []
+    steady_frames = []
     joins = []
     last_close = 0
     for i in range(6):
@@ -74,9 +75,14 @@ def check(root):
                     or not due < frame or not ticks[due] <= int(send[4]) < ticks[due+1]):
                 raise ValueError("input does not match first changed frame")
             delays.append((ticks[frame]-int(send[4]))/1e6)
+            # The first send can occur while FFmpeg drains its probe buffer.
+            if j:
+                steady_frames.append(frame - due)
             due = frame + 12
     jobs = check_answers(read("peer.log"), 9, first+1, frames[-1][2]/1e9-1)
     print("Qwen jobs inside receiver span", jobs)
+    print("frame offsets after first input, min/median/max",
+          min(steady_frames), median(steady_frames), max(steady_frames))
     for name, values in (("input", delays), ("rejoin", joins)):
         print(name, len(values), "ms min/median/max", min(values), median(values), max(values))
 

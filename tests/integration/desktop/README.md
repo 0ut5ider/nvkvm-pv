@@ -517,3 +517,17 @@ log, Wayland events, GTK colors and receiver crops. Both timing
 measurements use the receiver monotonic clock. The trial directory
 contains the sender and receiver scripts. The first attempt in a96
 failed before the application received its first space.
+
+Replay the receiver timing comparison with the same checker.
+
+```sh
+for trial in input96/b96 delay97/a97 delay97/b97 delay97/c97 delay97/d97
+do
+    python3 -B stream_input.py "$EVIDENCE/$trial" || exit 1
+done
+```
+
+For the private H.264 test use the receiver in delay97/d97/receive.sh.
+It sets `-probesize 8192 -analyzeduration 1 -f mpegts -flags low_delay
+-c:v h264_cuvid` before the UDP input. Frame offsets exclude the first
+input per session. Millisecond measurements include all inputs.
