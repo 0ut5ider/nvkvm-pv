@@ -4,5 +4,5 @@
 set -e
 #DEBHELPER#
 if [ "$1" = remove ]; then
-    dpkg-trigger --no-await update-initramfs
+    update-initramfs -u -k all
 fi
