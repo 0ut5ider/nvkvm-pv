@@ -167,11 +167,62 @@ The check covers two file markers, asset checksums and device access.
 It does not restore a running GPU context. The scripts retain the
 test directory and refuse to prepare it twice.
 
-For automatic loading in a dedicated Debian trial VM with matching kernel
-headers and NVIDIA user libraries, run
-`sudo bash scripts/install_debian_guest.sh --kernel "$(uname -r)"` from
-an unpacked source archive. The installer updates the running kernel's
-initramfs and excludes native NVIDIA modules. It saves the original
-initramfs in the printed work directory. Reboot and check the module and
-CUDA readback. This procedure covers only the installed kernel. Discard
-the trial overlay to revert all changes.
+## Clean Debian 13 guest
+
+Use a disposable amd64 guest with no physical GPU. The following procedure
+covers one kernel. Start without the virtual GPU. Use a source archive
+that matches the host build. Copy it to the guest and unpack it there.
+Run the commands as root from the source directory.
+
+1. Configure the Debian main and security repositories. Install the build
+   and graphics dependencies for the running kernel.
+
+   ```sh
+   apt-get update --error-on=any
+   apt-get install --no-install-recommends build-essential "linux-headers-$(uname -r)" libegl1 libegl-mesa0 libgl1 vulkan-tools
+   ```
+
+2. Mount the trusted NVIDIA Debian 13 local package repository at
+   /mnt/deps/repo. The example assumes the host uses 595.91.07. Check
+   the key against your trusted copy before using it. Use a temporary
+   source list for this transaction.
+
+   ```sh
+   repo=/mnt/deps/repo
+   source_list=$(mktemp --suffix=.list)
+   echo 'deb https://deb.debian.org/debian trixie main' >>"$source_list"
+   echo 'deb https://deb.debian.org/debian-security trixie-security main' >>"$source_list"
+   echo "deb [signed-by=$repo/nvidia-driver-local-BCC8709F-keyring.gpg] file:$repo /" >>"$source_list"
+   apt-get -o Dir::Etc::sourcelist="$source_list" -o Dir::Etc::sourceparts=- update --error-on=any
+   apt-get -o Dir::Etc::sourcelist="$source_list" -o Dir::Etc::sourceparts=- install --no-remove --no-install-recommends \
+     nvidia-driver-cuda libcuda1 nvidia-vulkan-icd nvidia-egl-icd
+   ```
+
+   Check the transaction before accepting. Exclude native DKMS modules.
+   The nvidia-driver-cuda package supplies nvidia-smi in this release.
+   Confirm that /etc/modprobe.d/nvidia.conf blacklists nouveau.
+
+3. Shut down the guest. Detach the repository and attach the virtual
+   GPU pair with a pool reservation. Boot the guest. From the source
+   directory run the installer and compile the CUDA readback test.
+
+   ```sh
+   bash scripts/install_debian_guest.sh --kernel "$(uname -r)"
+   cc -Wall -O2 tests/integration/cumemalloc_test.c -ldl -o /root/readback
+   ```
+
+   The installer saves the original initramfs in the printed work
+   directory, excludes native modules and updates the initramfs.
+
+4. Reboot. Check automatic loading before running any GPU client.
+
+   ```sh
+   cat /sys/module/nvkvm_guest/srcversion
+   nvidia-smi --query-gpu=name,driver_version,memory.free --format=csv
+   vulkaninfo --summary
+   /root/readback
+   ```
+
+   Confirm the expected source version, GPU, driver and assigned memory.
+   Vulkan must list the NVIDIA device. The readback must report PASS.
+   Discard the trial overlay to revert guest changes.
