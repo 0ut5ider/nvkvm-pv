@@ -1,3 +1,11 @@
+nvkvm-guest (0.2.5+lab3) unstable; urgency=medium
+
+  * Map /dev/nvidiaN mappings up to 64 KiB uncached (gpu_uc_max_bytes).
+    This removes the NVENC InitializeEncoder error 20 and the live video
+    stream stalls measured on pve01.
+
+ -- NVKVM local builds <nvkvm@localhost.invalid>  Wed, 16 Dec 2026 14:00:00 -0500
+
 nvkvm-guest (0.2.5+lab2) unstable; urgency=medium
 
   * Refresh every installed boot image when the module policy changes.
