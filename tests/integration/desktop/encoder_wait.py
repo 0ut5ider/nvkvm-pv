@@ -13,7 +13,7 @@ PREFIX = "c038464e c028465e c020462a c020462a c0384627 c0404657".split()
 EVENT = re.compile(r"\s*(\S+-\d+)\s+\[\d+\]\s+\S+\s+(\d+\.\d+): (.*)")
 
 
-def measure(trace):
+def driver_calls(trace):
     count = re.search(r"entries-in-buffer/entries-written:\s*(\d+)/(\d+)", trace)
     if not count or count[1] != count[2]:
         raise ValueError("lost trace records")
@@ -30,6 +30,11 @@ def measure(trace):
             calls.append(active[tid])
         elif event.startswith("sys_ioctl ->") and tid in active:
             active.pop(tid).extend([float(timestamp), int(event.split()[-1], 16)])
+    return calls
+
+
+def measure(trace):
+    calls = driver_calls(trace)
     commands = [c[2] for c in calls]
     hits = [i for i in range(len(PREFIX), len(calls))
             if commands[i-len(PREFIX):i] == PREFIX]

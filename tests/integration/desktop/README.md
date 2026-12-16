@@ -466,3 +466,9 @@ on the same thread and intervening commands on other threads. Times
 start at the mapping syscall return. The earlier archive contains a
 short window. The two full traces per workload comparison include
 two matching sites per start. Count starts once per site.
+
+Run `python3 -B encoder_status.py "$EVIDENCE"/rm{88,89}{d,m}` in Bash.
+The checker compares resource manager responses and kernel traces for
+both DMA mapping sites. Only rm89 includes validated allocation and
+CPU mapping records. A successful replay verifies the measurements.
+The underlying rm88d and rm89m encoder tests failed.
