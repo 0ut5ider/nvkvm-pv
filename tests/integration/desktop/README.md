@@ -531,3 +531,10 @@ For the private H.264 test use the receiver in delay97/d97/receive.sh.
 It sets `-probesize 8192 -analyzeduration 1 -f mpegts -flags low_delay
 -c:v h264_cuvid` before the UDP input. Frame offsets exclude the first
 input per session. Millisecond measurements include all inputs.
+
+Replay the direct FreeRDP tests with `python3 -B rdp_rejoin.py
+"$EVIDENCE/rdp98/e98" 2` and repeat with f98 and 3. The second argument
+is the expected number of connections. The checker verifies Wayland
+input on each seat, application state, client responses and Qwen output.
+The Xwayland fallback uses software rendering. The server and client
+scripts in each trial are for the isolated link only.
