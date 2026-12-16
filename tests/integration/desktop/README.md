@@ -397,3 +397,12 @@ shell logged a buffer damage assertion. The live column counts new
 assertions up to the last check before termination, or one second
 after launch for a finite run. The end column counts later assertions
 through the half-second observation period after exit.
+
+Replay the combined Mutter changes with
+`python3 stream_gaps.py /path/to/evidence/phase-c/live79/[sq]79[ab]`.
+This series also checks the complete shell log for buffer damage
+assertions. The direct pipeline converts on the capture thread.
+The queued pipeline uses a two-buffer GStreamer queue immediately
+before videoconvert. Both paths send the same NV12 format to FFmpeg.
+The printed rate includes startup and shutdown. Compare the counts
+over the fixed 20-second capture window separately.
