@@ -145,6 +145,24 @@ system settings. They keep captures and logs on disk.
   on the peer guests for this test.
 * Run `bash encode.sh` to encode 1800 synthetic frames with NVENC and
   decode the output with CUVID. This checks frame count and motion.
+* To test an established encoder while a peer starts new sessions,
+  run `python3 /path/to/nvenc_live.py --seconds 180` in a new private
+  directory with at least 500 MiB free. It paces a 1080p60 pattern
+  through H.264 NVENC, records packet reports and checks the decoded
+  timestamps. After packets.tsv begins growing, run
+  `python3 -u /path/to/nvenc_peer.py` from an empty directory on the
+  other guest. This launches 100 one-frame H.264 jobs without retries
+  and returns failure if any job fails. Keep nvenc_start.py next to
+  nvenc_peer.py. Save the console output from both commands.
+  Retain the peer timestamps and measure guest clock offsets to
+  establish overlap. The reported gaps include pipe and scheduling
+  delays. They do not measure network delivery. FFmpeg may catch
+  up after initialization, so exclude startup in steady rate estimates.
+  After the encoder exits, run `python3 /path/to/nvenc_quality.py --seconds 180`
+  there. It requires all 10800 decoded frames to match the generated
+  source at 25 dB average peak signal-to-noise ratio or higher per frame.
+  This detects gross corruption. Run `bash quality-control.sh` with
+  software MPEG-4 support to test the checker without a GPU.
 * Run `python3 nvenc_start.py` in a single-GPU Linux guest with
   FFmpeg 7.1, H.264 NVENC and CUDA upload support. Use `--blocks 1`
   for four starts. Each block switches between system memory, CUDA,
