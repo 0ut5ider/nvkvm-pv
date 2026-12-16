@@ -2,10 +2,45 @@
 # ABOUTME: Reject a missing tail or changed frame even when FFmpeg exited normally.
 import unittest
 
-from warzone_stream import pauses, screen_changes, sequence, verify_frames
+from warzone_stream import (compare_prefix, pauses, screen_changes, sequence, transport,
+                            verify_decoder, verify_frames)
 
 
 class LiveStream(unittest.TestCase):
+    def test_partial_video_diagnostic(self):
+        self.assertEqual(compare_prefix(["a", "b"], ["a"], 2), 1)
+        with self.assertRaisesRegex(ValueError, "different"):
+            compare_prefix(["a", "b"], ["b"], 2)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            compare_prefix(["a"], ["a"], 2)
+
+    def test_relay(self):
+        digest = "a"*64
+        log = "transport 48 " + digest
+        rows = ["1 12 0", "1.5 32 12", "1.6 48 32"]
+        self.assertEqual(transport(rows, log, digest), (48, 20, 500))
+        with self.assertRaisesRegex(ValueError, "digest"):
+            transport(rows, log, "b"*64)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            transport(rows[:-1], log, digest)
+        with self.assertRaisesRegex(ValueError, "invalid"):
+            transport(rows[::-1], log, digest)
+
+    def test_native_cuda_evidence(self):
+        command = "-hwaccel cuda -hwaccel_output_format nv12 -c:v h264 -i pipe:0"
+        context = "[h264 @ 0x123] Reinit context to 1920x1088, pix_fmt: cuda\n"
+        probe = context.replace("cuda", "yuv420p")
+        log = probe + "Stream mapping:\n" + context + "w:1920 h:1080 pixfmt:nv12\n"
+        verify_decoder("cuda", command, log)
+        with self.assertRaisesRegex(ValueError, "unexpected decoder"):
+            verify_decoder("h264", command, log)
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            verify_decoder("cuda", command, log + context.replace("cuda", "yuv420p"))
+        with self.assertRaisesRegex(ValueError, "NV12"):
+            verify_decoder("cuda", command, "Stream mapping:\n" + context)
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            verify_decoder("cuda", command, context + "Stream mapping:\n" + probe)
+
     def test_trace_pauses(self):
         rows = [f"{i/2} 0 {count} 8 0" for i, count in enumerate([1, 2, 2, 2, 3, 3, 3])]
         self.assertEqual(pauses(rows), [(.5, 1.5), (2, 3)])

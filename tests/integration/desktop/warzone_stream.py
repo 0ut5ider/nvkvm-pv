@@ -76,7 +76,12 @@ def check_overlap(root, reference, log):
     desktop, ai, viewer = clock_bounds(root)
     _, jobs = prompt_windows(root / "ai", prompts(reference, 12), 38)
     first, = re.findall(r"^first ([\d.]+)$", log, re.M)
-    last, = re.findall(r"^last ([\d.]+) ", log, re.M)
+    ends = re.findall(r"^last ([\d.]+) ", log, re.M)
+    if not ends:
+        require((root / "trial.done").read_text().strip() != "0", "missing receiver end")
+        print("failed receiver, using final trace sample for diagnostics")
+        ends = [(root / "receiver.trace").read_text().splitlines()[-1].split()[0]]
+    last, = ends
     first, last = float(first), float(last)
     count = sum(first+viewer[1] < a+ai[0] and b+ai[1] < last+viewer[0] for a, b in jobs)
     require(count > 0, "no complete prompt during receiver session")
@@ -91,18 +96,69 @@ def check_overlap(root, reference, log):
             "partial AI overlap")
 
 
+def transport(lines, log, checksum):
+    matches = re.findall(r"^transport (\d+) ([a-f0-9]{64})$", log, re.M)
+    require(len(matches) == 1 and matches[0][1] == checksum, "transport digest mismatch")
+    last, received, written, gap, backlog = 0, 0, 0, 0, 0
+    for line in lines:
+        stamp, size, sent = line.split()
+        t, size, sent = float(stamp), int(size), int(sent)
+        require(t >= last and received < size and written <= sent <= size, "invalid relay trace")
+        if received:
+            gap = max(gap, t-last)
+        backlog = max(backlog, size-sent)
+        last, received, written = t, size, sent
+    require(received > 0 and received == int(matches[0][0]), "incomplete relay trace")
+    return received, backlog, round(gap*1000, 2)
+
+
+def verify_decoder(decoder, command, log):
+    if decoder == "cuda":
+        require("-hwaccel cuda -hwaccel_output_format nv12 -c:v h264 -i " in command,
+                "missing native CUDA decoder options")
+        # The MPEG-TS input probe can open a separate software context.
+        _, _, playback = log.partition("Stream mapping:")
+        formats = re.findall(r"\[h264 @ [^\]]+\] Reinit context to \d+x\d+, pix_fmt: (\w+)", playback)
+        require(formats and set(formats) == {"cuda"}, "unverified CUDA decode")
+        require("w:1920 h:1080 pixfmt:nv12" in playback, "missing NV12 transfer")
+    else:
+        require(f"-c:v {decoder} -i " in command and "-hwaccel " not in command,
+                "unexpected decoder")
+
+
+def compare_prefix(recorded, live, total):
+    require(0 < len(live) <= len(recorded) == total, "incomplete offline decode")
+    require(live == recorded[:len(live)], "different live prefix")
+    return total-len(live)
+
+
 def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
     def read(name):
         return (root / name).read_text()
 
+    def hashes(name):
+        return [row.split(",")[-1].strip() for row in read(name).splitlines() if row.startswith("0,")]
+
     require((root / "ai").is_dir() == (reference is not None), "check AI reference argument")
+    if (root / "software.md5").exists():
+        total = int(re.search(r"^total live (\d+)$", read("desktop.log"), re.M)[1])
+        live = [line.split()[-1] for line in read("frames").splitlines()]
+        missing = compare_prefix(hashes("software.md5"), live, total)
+        print("matched software prefix / missing live frames", len(live), missing)
     if reference is not None:
         check_overlap(root, reference, read("receiver.log"))
+    if "socket.trace" in read("receiver"):
+        lines = read("socket.trace").splitlines()
+        result = transport(lines, read("receiver.log"), read("live.sha256").split()[0])
+        print("transport bytes / peak pending bytes / max receive gap ms", result)
+        require(f"Statistics: {result[0]} bytes read, 0 seeks" in read("decode.log"),
+                "missing or incorrect decoder byte count")
     require(read("trial.done").strip() == "0", "trial failed")
     log = read("desktop.log")
     game = read("cube.log")
+    verify_decoder(decoder, read("receiver"), read("decode.log"))
     require(LIBRARY in log and "width=(int)1920, height=(int)1080" in log
-            and "h264_nvenc" in read("desktop") and f"-c:v {decoder} -i " in read("receiver"),
+            and "h264_nvenc" in read("desktop"),
             "unexpected stream configuration")
     require(all(x in game for x in ("Picking device: NVIDIA GeForce RTX 3080",
             "Using VMA allocator vulkanApiVersion", "Drawable Size in Pixels (1920, 1080)",
@@ -128,14 +184,14 @@ def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
             starts.append(t)
             samples.append((t, f"key {stamp} {stamp} {due}"))
 
-    def hashes(name):
-        return [row.split(",")[-1].strip() for row in read(name).splitlines() if row.startswith("0,")]
-
     require(("framecrc" in read("desktop")) != single_output, "unexpected checksum configuration")
     raw = None if single_output else hashes("raw.crc")
     recorded = hashes("reference")
     rows = [line.split() for line in read("frames").splitlines()]
     total = int(re.search(r"^total live (\d+)$", log, re.M)[1])
+    if decoder == "cuda":
+        require(re.findall(r"(\d+) frames decoded; 0 decode errors;", read("decode.log"))
+                == [str(total)], "unexpected native CUDA decoder totals")
     verify_frames(raw, recorded, rows, total)
     commands = samples.copy()
     ticks = []
@@ -158,6 +214,8 @@ def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
                     changed += raw[i] != raw[i-1]
     duration = 6*(END-BEGIN)
     print(root.name, "frames", total, "keys", len(delivered))
+    print("longest gap between decoded frames ms",
+          round(1000*max(b-a for a, b in zip(ticks, ticks[1:])), 2))
     print("game / decoded per second", round(game_count/duration, 2), round(decoded/duration, 2))
     if raw is not None:
         print("changed raw per second", round(changed/duration, 2))
@@ -180,7 +238,7 @@ def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ai-reference", type=Path)
-    parser.add_argument("--decoder", choices=("h264_cuvid", "h264"), default="h264_cuvid")
+    parser.add_argument("--decoder", choices=("h264_cuvid", "h264", "cuda"), default="h264_cuvid")
     parser.add_argument("--single-output", action="store_true",
                         help="Expect the sender to omit its framecrc output")
     parser.add_argument("trials", type=Path, nargs="+")

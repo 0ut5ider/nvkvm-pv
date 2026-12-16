@@ -811,3 +811,25 @@ AI checks run before the checker rejects the video results.
 Use --single-output --decoder h264 for soft114 and soft114b.
 The head114 receiver ran past the AI batch after a stall. Expect
 "partial AI overlap" when replaying it with --single-output.
+
+Use --decoder cuda --single-output for native115. The receiver requests
+the native H.264 decoder with CUDA acceleration and NV12 transfer.
+Keep verbose FFmpeg output in decode.log. The checker inspects context
+initialization after stream mapping because the earlier MPEG-TS probe
+can initialize a separate software decoder. It checks the frame count,
+zero decode errors and the NV12 input to the filters. The longest gap
+uses all consecutive decoded frames. It excludes decoder shutdown.
+
+```sh
+python3 -B warzone_stream.py --ai-reference "$EVIDENCE/comfy104/b104" \
+  --single-output --decoder cuda "$EVIDENCE/native115/cuda115"
+```
+
+The relay115 variants read the TCP socket independently and feed FFmpeg
+through a pipe. Each socket.trace row records receiver Unix time,
+cumulative bytes received and cumulative bytes written to that pipe.
+The checker compares the receiver digest with live.sha256. If a separate
+software.md5 exists, it also compares the received frame prefix with
+that offline decode. A matching prefix never qualifies a partial run.
+Expect failures for cuda115b (sender), relay115 (different file digest)
+and relay115b (no final decoder byte count after a timeout).
