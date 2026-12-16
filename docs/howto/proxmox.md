@@ -85,6 +85,12 @@ pool service, removes the hookscript link, purges both nvkvm packages,
 removes the apt hold, reinstalls the stock QEMU from `rollback/`, and
 removes `/etc/nvkvm/pve.conf`. The NVIDIA host driver stays.
 
+`tests/integration/pve_install_cycle.sh` runs check, install, a second
+install and `uninstall --remove-vm-gpu` on a throwaway Proxmox VE host
+named `nvkvm-pve-test` and verifies each step, including that
+Proxmox's files come back byte for byte. It passed twice on
+2026-12-16 (Proxmox VE 9.3.1, no GPU, `--skip-driver-check`).
+
 ## Limits
 
 - One GPU per host. Only GPU 0 is shared.
