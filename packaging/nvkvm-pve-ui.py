@@ -2,6 +2,7 @@
 # ABOUTME: Add or remove the nvkvm lines in two pve-manager files: the web UI page template and the node API.
 # ABOUTME: The package trigger runs it again after every pve-manager upgrade replaces those files.
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -11,8 +12,17 @@ NODES = Path("/usr/share/perl5/PVE/API2/Nodes.pm")
 MARKER = "nvkvm-pve-ui"
 
 
+OWNED = (
+    re.compile(r'^    <script type="text/javascript" src="/pve2/js/nvkvm-pve-ui\.js\?ver=[0-9A-Za-z.+~-]+"></script> '
+               r'<!-- nvkvm-pve-ui -->$'),
+    re.compile(r'^eval \{ require PVE::API2::Nvkvm; .* # nvkvm-pve-ui$'),
+)
+
+
 def without_lines(text):
-    return "".join(line for line in text.splitlines(keepends=True) if MARKER not in line)
+    """Removes only the lines this package writes."""
+    return "".join(line for line in text.splitlines(keepends=True)
+                   if not any(owned.match(line.rstrip("\n")) for owned in OWNED))
 
 
 def insert_after(text, anchor, closing, line, name):
@@ -32,7 +42,12 @@ def insert_after(text, anchor, closing, line, name):
 def with_panel(text, version):
     line = (f'    <script type="text/javascript" src="/pve2/js/nvkvm-pve-ui.js?ver={version}">'
             f"</script> <!-- {MARKER} -->\n")
-    return insert_after(text, 'src="/pve2/js/pvemanagerlib.js', "<script", line, "the page template")
+    anchor = 'src="/pve2/js/pvemanagerlib.js'
+    # The tag goes after a complete one-line script element, never inside a tag that continues.
+    matches = [current for current in text.splitlines() if anchor in current]
+    if len(matches) == 1 and not matches[0].rstrip().endswith("</script>"):
+        raise SystemExit("The pvemanagerlib.js script tag spans several lines. The nvkvm GPU panel is not installed.")
+    return insert_after(text, anchor, "<script", line, "the page template")
 
 
 def with_api(text):

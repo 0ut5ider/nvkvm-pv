@@ -72,7 +72,7 @@ test('budget must be a whole MiB count inside the pool on this host', () => {
 
 test('config change sets args and the pool hook', () => {
     const hook = NvkvmArgs.HOOKSCRIPT;
-    assert.deepEqual(NvkvmArgs.configChange({}, on(4096), 9216), { args: pve01, hookscript: hook });
+    assert.deepEqual(NvkvmArgs.configChange({ machine: 'q35' }, on(4096), 9216), { args: pve01, hookscript: hook });
     assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, on(4096), 9216), {});
     assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, { enabled: false }, 9216),
         { delete: 'args,hookscript' });
@@ -81,7 +81,7 @@ test('config change sets args and the pool hook', () => {
 });
 
 test('config change refuses to replace another hookscript', () => {
-    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl' }, on(1024), 9216),
+    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl', machine: 'q35' }, on(1024), 9216),
         /already uses hookscript/);
 });
 
@@ -100,4 +100,44 @@ test('the panel file is not strict mode, so ExtJS callParent can find its caller
     // In strict mode Function.caller is null, callParent fails, and the whole Proxmox UI stays gray.
     const source = require('node:fs').readFileSync(path.join(__dirname, '../../packaging/nvkvm-pve-ui.js'), 'utf8');
     assert.doesNotMatch(source, /^\s*['"]use strict['"]/m);
+});
+
+test('turning the GPU off works without a pool; turning it on or resizing needs one', () => {
+    const config = { args: pve01, hookscript: NvkvmArgs.HOOKSCRIPT, machine: 'q35' };
+    assert.deepEqual(NvkvmArgs.configChange(config, { enabled: false }, null), { delete: 'args,hookscript' });
+    assert.throws(() => NvkvmArgs.configChange(config, on(2048), null), /pool is not available/);
+    assert.throws(() => NvkvmArgs.configChange({ machine: 'q35' }, on(2048), undefined), /pool is not available/);
+});
+
+test('the display device is refused on i440fx, where slot 7 holds the SATA controller', () => {
+    for (const machine of [undefined, 'pc', 'pc-i440fx-9.2']) {
+        assert.throws(() => NvkvmArgs.configChange({ machine }, on(2048), 9216), /q35/, String(machine));
+        assert.deepEqual(NvkvmArgs.configChange({ machine }, on(2048, false), 9216).args, GPU.replace('4096', '2048'));
+    }
+    assert.ok(NvkvmArgs.configChange({ machine: 'pc-q35-9.2' }, on(2048), 9216).args.endsWith('nvkvm-gpu,addr=7'));
+    assert.equal(NvkvmArgs.isQ35('q35'), true);
+    assert.equal(NvkvmArgs.isQ35(undefined), false);
+});
+
+test('a VM whose config could not be read is counted as unreadable, not as an error for the whole panel', () => {
+    const vms = [
+        { vmid: 101, nextArgs: pve01 },
+        { vmid: 103, error: 'Configuration file for VM 103 does not exist' },
+    ];
+    assert.deepEqual(NvkvmArgs.configured(vms, 999, 'nextArgs'), { mib: 4096, unreadable: [103] });
+});
+
+test('boot bookings use the args each VM starts with next, including pending changes', () => {
+    const vms = [
+        { vmid: 101, onboot: true, running: true, args: pve01, nextArgs: pve01.replace('4096', '4608') },
+        { vmid: 102, onboot: true, running: true, args: pve01.replace('4096', '3072'), nextArgs: pve01.replace('4096', '3072') },
+        { vmid: 103, onboot: false, running: false, nextArgs: pve01.replace('4096', '2048') },
+        { vmid: 104, onboot: true, error: 'gone' },
+        { vmid: 100, onboot: true, nextArgs: '-cpu host' },
+    ];
+    const result = NvkvmArgs.bookings(vms);
+    assert.equal(result.total, 9728);
+    assert.equal(result.atBoot, 7680);
+    assert.deepEqual(result.rows.map((row) => [row.vmid, row.mib, !!row.unreadable]),
+        [[101, 4608, false], [102, 3072, false], [103, 2048, false], [104, null, true]]);
 });

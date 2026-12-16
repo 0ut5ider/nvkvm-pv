@@ -224,6 +224,16 @@ class PoolSettingsTest(unittest.TestCase):
         self.assertEqual((report["pool_mib"], report["held_mib"], report["free_mib"]), (9216, 0, 9216))
         self.assertEqual(report["host_reserve_mib"], 1024)
 
+    def test_status_reports_a_bad_reserve_with_the_live_pool(self):
+        pool = self.config.parent.parent / "gpu0.pool"
+        self.helper["prepare_pool"](pool, 9216)
+        self.config.parent.mkdir()
+        self.config.write_text("host_reserve_mib=1G\n")
+        report = self.helper["status"](pool, self.config, "")
+        self.assertIn("whole number", report["reserve_error"])
+        self.assertIsNone(report["host_reserve_mib"])
+        self.assertEqual(report["pool_mib"], 9216)
+
     def test_status_reports_a_missing_pool(self):
         report = self.helper["status"](self.config.parent / "gpu0.pool", self.config, "")
         self.assertIn("Missing GPU pool", report["pool_error"])

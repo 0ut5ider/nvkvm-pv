@@ -12,6 +12,10 @@ const NvkvmArgs = (function () {
 
     const isDeviceOption = (token) => token === '-device' || token === '--device';
 
+    // The display device sits at PCI slot 7. On i440fx Proxmox puts its first SATA controller there,
+    // so QEMU refuses to start; only q35 machines are known to work.
+    const isQ35 = (machine) => /q35/.test(machine || '');
+
     // Proxmox splits args like a shell. Only plain words are safe to rewrite here.
     function tokens(args) {
         const text = (args || '').trim();
@@ -91,6 +95,9 @@ const NvkvmArgs = (function () {
         if (!wanted.enabled) {
             return dropDevices(words, [GPU_DEVICE, 'nvkvm-gpu']).join(' ');
         }
+        if (!poolMib) {
+            throw new Error('The GPU pool is not available, so the GPU cannot be turned on or resized.');
+        }
         const mib = parseMib(wanted.mib, poolMib);
         if (current.enabled) {
             const at = deviceIndexes(words, GPU_DEVICE)[0] + 1;
@@ -110,6 +117,10 @@ const NvkvmArgs = (function () {
     function configChange(config, wanted, poolMib) {
         const params = {};
         const remove = [];
+        if (wanted.enabled && wanted.display && !read(config.args).display && !isQ35(config.machine)) {
+            throw new Error('The display device needs the q35 machine type. On i440fx it collides with the '
+                + 'SATA controller at PCI slot 7. Turn the display device off, or change the machine type.');
+        }
         const args = write(config.args, wanted, poolMib);
         if (args !== (config.args || '').trim()) {
             if (args === '') {
@@ -131,15 +142,19 @@ const NvkvmArgs = (function () {
         return params;
     }
 
-    // Adds up GPU budgets configured for VMs other than ownVmid. Each entry is { vmid, args }.
-    function configured(vms, ownVmid) {
+    // Adds up GPU budgets for VMs other than ownVmid. Each entry is { vmid, error, [field] }; field
+    // picks the args to count, for example the args a VM will start with next.
+    function configured(vms, ownVmid, field = 'args') {
         const use = { mib: 0, unreadable: [] };
         for (const vm of vms) {
             if (String(vm.vmid) === String(ownVmid)) {
                 continue;
             }
             try {
-                const gpu = read(vm.args);
+                if (vm.error) {
+                    throw new Error(vm.error);
+                }
+                const gpu = read(vm[field]);
                 if (gpu.enabled) {
                     use.mib += gpu.mib;
                 }
@@ -150,7 +165,29 @@ const NvkvmArgs = (function () {
         return use;
     }
 
-    return { POOL, HOOKSCRIPT, read, write, configChange, configured };
+    // Returns the node panel rows for GPU VMs and VMs that could not be read, with the totals as each
+    // VM starts next. Each entry is { vmid, name, running, onboot, nextArgs, error }.
+    function bookings(vms) {
+        const rows = [];
+        for (const vm of vms) {
+            try {
+                if (vm.error) {
+                    throw new Error(vm.error);
+                }
+                const gpu = read(vm.nextArgs);
+                if (gpu.enabled) {
+                    rows.push({ ...vm, mib: gpu.mib, display: gpu.display });
+                }
+            } catch (error) {
+                rows.push({ ...vm, mib: null, display: null, unreadable: true });
+            }
+        }
+        const total = rows.reduce((sum, row) => sum + (row.mib || 0), 0);
+        const atBoot = rows.reduce((sum, row) => sum + (row.onboot ? row.mib || 0 : 0), 0);
+        return { rows, total, atBoot };
+    }
+
+    return { POOL, HOOKSCRIPT, isQ35, read, write, configChange, configured, bookings };
 })();
 
 if (typeof module !== 'undefined') {
@@ -162,18 +199,27 @@ if (typeof Ext !== 'undefined') {
         // Returns the node's pool status from the nvkvm API.
         status: async (nodename) => (await Proxmox.Async.api2({ url: `/nodes/${nodename}/nvkvm` })).result.data,
 
-        // Returns { vmid, name, running, args } for every VM on the node. A running VM reports the
-        // args it was started with, a stopped VM the args it will start with.
+        // Returns { vmid, name, running, onboot, args, nextArgs, error } for every VM on the node that
+        // the user can see. args are what a running VM started with; nextArgs, with pending changes,
+        // are what the VM starts with next. A VM whose config cannot be read gets an error instead.
         vms: async function (nodename) {
             const list = (await Proxmox.Async.api2({ url: `/nodes/${nodename}/qemu` })).result.data;
             const vms = [];
             for (const vm of list) {
                 const running = vm.status === 'running';
-                const config = (await Proxmox.Async.api2({
-                    url: `/nodes/${nodename}/qemu/${vm.vmid}/config`,
-                    params: running ? { current: 1 } : {},
-                })).result.data;
-                vms.push({ vmid: vm.vmid, name: vm.name, running, args: config.args, onboot: !!config.onboot });
+                const entry = { vmid: vm.vmid, name: vm.name, running, onboot: false, error: null };
+                try {
+                    const url = `/nodes/${nodename}/qemu/${vm.vmid}/config`;
+                    const next = (await Proxmox.Async.api2({ url })).result.data;
+                    entry.nextArgs = next.args;
+                    entry.onboot = !!next.onboot;
+                    entry.args = running
+                        ? (await Proxmox.Async.api2({ url, params: { current: 1 } })).result.data.args
+                        : next.args;
+                } catch (response) {
+                    entry.error = String(response.htmlStatus || response.message || response);
+                }
+                vms.push(entry);
             }
             return vms;
         },
@@ -204,7 +250,7 @@ if (typeof Ext !== 'undefined') {
                     const config = (await Proxmox.Async.api2({ url: `${baseUrl}/config` })).result.data;
                     const pool = await NvkvmLoad.status(nodename);
                     const vms = await NvkvmLoad.vms(nodename);
-                    const others = NvkvmArgs.configured(vms, vmid);
+                    const others = NvkvmArgs.configured(vms, vmid, 'nextArgs');
                     const running = vms.some((vm) => String(vm.vmid) === String(vmid) && vm.running);
                     let gpu;
                     let problem = '';
@@ -214,15 +260,12 @@ if (typeof Ext !== 'undefined') {
                         problem = Ext.htmlEncode(error.message);
                         gpu = { enabled: false, mib: null, display: false };
                     }
-                    if (pool.pool_error) {
-                        problem = problem || Ext.htmlEncode(pool.pool_error);
-                    }
                     loaded = { config, gpu, pool, problem };
                     me.down('#enabled').setValue(gpu.enabled);
                     me.down('#mib').setMaxValue(pool.pool_mib || 1);
                     me.down('#mib').setValue(gpu.mib || 1024);
                     me.down('#mib').setDisabled(!gpu.enabled);
-                    me.down('#display').setValue(gpu.enabled ? gpu.display : true);
+                    me.down('#display').setValue(gpu.enabled ? gpu.display : NvkvmArgs.isQ35(config.machine));
                     me.down('#display').setDisabled(!gpu.enabled);
                     me.down('#pool').setValue(pool.pool_error ? Ext.htmlEncode(pool.pool_error) : Ext.String.format(
                         gettext('{0} MiB pool, {1} MiB free now. Running VMs hold {2} MiB. '
@@ -231,12 +274,12 @@ if (typeof Ext !== 'undefined') {
                     let note = problem || (gpu.enabled
                         ? Ext.String.format(gettext('GPU on, {0} MiB.'), gpu.mib)
                         : gettext('GPU off.'));
-                    if (!problem && gpu.enabled && !running && gpu.mib > pool.free_mib) {
+                    if (!problem && !pool.pool_error && gpu.enabled && !running && gpu.mib > pool.free_mib) {
                         note += ' ' + Ext.String.format(gettext('This VM will not start until {0} MiB are free.'),
                             gpu.mib);
                     }
                     if (others.unreadable.length) {
-                        note += ' ' + Ext.String.format(gettext('Not counted, args not readable: VM {0}.'),
+                        note += ' ' + Ext.String.format(gettext('Not counted, config not readable: VM {0}.'),
                             others.unreadable.join(', '));
                     }
                     setStatus(note);
@@ -345,7 +388,6 @@ if (typeof Ext !== 'undefined') {
         initComponent: function () {
             const me = this;
             const nodename = me.pveSelNode.data.node;
-            let loaded = null;
 
             const store = Ext.create('Ext.data.Store', {
                 fields: ['vmid', 'name', 'running', 'mib', 'display', 'onboot'],
@@ -357,23 +399,13 @@ if (typeof Ext !== 'undefined') {
                 try {
                     const pool = await NvkvmLoad.status(nodename);
                     const vms = await NvkvmLoad.vms(nodename);
-                    loaded = pool;
-                    const rows = [];
-                    for (const vm of vms) {
-                        let gpu;
-                        try {
-                            gpu = NvkvmArgs.read(vm.args);
-                        } catch (error) {
-                            rows.push({ ...vm, mib: null, display: gettext('args not readable') });
-                            continue;
-                        }
-                        if (gpu.enabled) {
-                            rows.push({ ...vm, mib: gpu.mib, display: gpu.display ? gettext('Yes') : gettext('No') });
-                        }
-                    }
-                    store.setData(rows);
-                    const configured = rows.reduce((sum, row) => sum + (row.mib || 0), 0);
-                    const atBoot = rows.reduce((sum, row) => sum + (row.onboot ? row.mib || 0 : 0), 0);
+                    // Budgets as each VM starts next, so the boot check sees pending changes.
+                    const { rows, total, atBoot } = NvkvmArgs.bookings(vms);
+                    store.setData(rows.map((row) => ({
+                        ...row,
+                        display: row.unreadable ? gettext('config not readable')
+                            : row.display ? gettext('Yes') : gettext('No'),
+                    })));
                     const set = (id, value) => me.down(id).setValue(value);
                     set('#gpu', pool.gpu_error ? Ext.htmlEncode(pool.gpu_error) : Ext.String.format(
                         '{0}, driver {1}, {2} MiB, {3} MiB in use on the card{4}',
@@ -383,15 +415,16 @@ if (typeof Ext !== 'undefined') {
                         gettext('{0} MiB pool, {1} MiB free. Running VMs hold {2} MiB.'),
                         pool.pool_mib, pool.free_mib, pool.held_mib));
                     let booked = Ext.String.format(gettext('{0} MiB configured in total, {1} MiB for VMs that start at boot.'),
-                        configured, atBoot);
-                    if (pool.pool_mib && atBoot > pool.pool_mib) {
+                        total, atBoot);
+                    const bootPool = pool.next_pool_mib || pool.pool_mib;
+                    if (bootPool && atBoot > bootPool) {
                         booked += ' ' + gettext('Not all VMs that start at boot fit; the last to start will fail.');
                     }
                     set('#booked', booked);
                     me.down('#reserve').setValue(pool.host_reserve_mib);
-                    let next = '';
+                    let next = pool.reserve_error ? Ext.htmlEncode(pool.reserve_error) : '';
                     if (pool.next_pool_mib && pool.next_pool_mib !== pool.pool_mib) {
-                        next = Ext.String.format(gettext('The pool becomes {0} MiB at the next host boot.'),
+                        next += Ext.String.format(gettext('The pool becomes {0} MiB at the next host boot.'),
                             pool.next_pool_mib);
                     }
                     set('#next', next);
@@ -404,7 +437,7 @@ if (typeof Ext !== 'undefined') {
 
             const saveReserve = async function () {
                 const reserve = me.down('#reserve').getValue();
-                if (!loaded || reserve === null) {
+                if (reserve === null) {
                     return;
                 }
                 me.setLoading(true);

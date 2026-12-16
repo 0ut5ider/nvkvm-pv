@@ -204,11 +204,17 @@ def prepare_pool(pool, size):
 
 
 def status(pool, config, locks):
-    report = {"host_reserve_mib": read_reserve(config), "pool_mib": None, "held_mib": None,
+    report = {"host_reserve_mib": None, "pool_mib": None, "held_mib": None,
               "free_mib": None, "next_pool_mib": None}
     try:
+        report["host_reserve_mib"] = read_reserve(config)
+    except SystemExit as error:
+        # Report the live pool anyway, so the node panel can show it and save a corrected reserve.
+        report["reserve_error"] = str(error)
+    try:
         report.update(gpu_info())
-        report["next_pool_mib"] = pool_size(report["total_mib"], report["host_reserve_mib"])
+        if report["host_reserve_mib"] is not None:
+            report["next_pool_mib"] = pool_size(report["total_mib"], report["host_reserve_mib"])
     except (OSError, SystemExit) as error:
         report["gpu_error"] = str(error)
     try:

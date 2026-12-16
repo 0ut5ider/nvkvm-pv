@@ -102,6 +102,22 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(self.nodes.read_text(), NODES)
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["Nodes.pm", "index.html.tpl"])
 
+    def test_multiline_manager_script_is_refused(self):
+        changed = TEMPLATE.replace('manager_mtime %]"></script>', 'manager_mtime %]"\n        defer></script>')
+        self.path.write_text(changed)
+        result = self.run_helper("--apply", "1.0-1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("spans several lines", result.stderr)
+        self.assertEqual(self.path.read_text(), changed)
+        self.assertEqual(self.nodes.read_text(), NODES)
+
+    def test_revert_keeps_lines_that_only_mention_the_package(self):
+        note = "    <!-- see nvkvm-pve-ui for the GPU panel -->\n"
+        self.path.write_text(note + TEMPLATE)
+        self.run_helper("--apply", "1.0-1")
+        self.run_helper("--revert")
+        self.assertEqual(self.path.read_text(), note + TEMPLATE)
+
     def test_rejects_unknown_arguments(self):
         self.assertNotEqual(self.run_helper("--apply").returncode, 0)
         self.assertEqual(self.path.read_text(), TEMPLATE)

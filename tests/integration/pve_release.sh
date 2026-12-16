@@ -14,7 +14,7 @@ build "$work/one"
 (cd "$work/one" && sha256sum -c SHA256SUMS)
 cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm3_amd64.deb"
 cmp stock.deb "$work/one/rollback/pve-qemu-kvm_11.1.3-4_amd64.deb"
-pkg="$work/one/candidate/nvkvm-pve-pool_1.0-8_all.deb"
+pkg="$work/one/candidate/nvkvm-pve-pool_1.0-9_all.deb"
 [[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, nvidia-modprobe, pve-qemu-kvm (= 11.1.3-4+nvkvm3)' ]]
 dpkg-deb -x "$pkg" "$work/tree"
 helper="$work/tree/usr/libexec/nvkvm-pve-pool.py"
@@ -30,13 +30,15 @@ grep -Fx 'ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare
 grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
 # The build host has no GPU and no pool; the packaged helper still reports both as errors.
 "$helper" --status | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["host_reserve_mib"]==1024 and "pool_error" in r and "gpu_error" in r'
-ui="$work/one/candidate/nvkvm-pve-ui_1.1-2_all.deb"
-[[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-8)' ]]
+ui="$work/one/candidate/nvkvm-pve-ui_1.1-3_all.deb"
+[[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-9)' ]]
 dpkg-deb -x "$ui" "$work/ui"
 dpkg-deb -e "$ui" "$work/ui-control"
 cmp "$repo/packaging/nvkvm-pve-ui.py" "$work/ui/usr/libexec/nvkvm-pve-ui.py"
 cmp "$repo/packaging/nvkvm-pve-ui.js" "$work/ui/usr/share/pve-manager/js/nvkvm-pve-ui.js"
 cmp "$repo/packaging/Nvkvm.pm" "$work/ui/usr/share/perl5/PVE/API2/Nvkvm.pm"
+# Both API methods must run on the node named in the URL.
+[[ $(grep -c "proxyto => 'node'" "$work/ui/usr/share/perl5/PVE/API2/Nvkvm.pm") == 2 ]]
 cmp "$repo/packaging/nvkvm-pve-ui.postinst" "$work/ui-control/postinst"
 cmp "$repo/packaging/nvkvm-pve-ui.prerm" "$work/ui-control/prerm"
 grep -Fx 'interest-noawait /usr/share/pve-manager' "$work/ui-control/triggers"

@@ -33,6 +33,7 @@ __PACKAGE__->register_method({
     path => '',
     method => 'GET',
     protected => 1, # The pool and NVML are root only.
+    proxyto => 'node', # Run on the node in the URL, not the node serving the request.
     description => "GPU 0, its guest memory pool, and the memory running VMs hold.",
     permissions => {
         check => ['perm', '/nodes/{node}', ['Sys.Audit']],
@@ -54,6 +55,7 @@ __PACKAGE__->register_method({
     path => '',
     method => 'PUT',
     protected => 1,
+    proxyto => 'node',
     description => "Set the GPU memory kept for the host. The pool changes at the next host boot.",
     permissions => {
         check => ['perm', '/nodes/{node}', ['Sys.Modify']],
