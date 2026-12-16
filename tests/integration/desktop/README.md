@@ -47,8 +47,10 @@ system settings. They keep captures and logs on disk.
   `cc -O2 -Wall -Wextra -Werror gl_pixels.c -o gl_pixels -lEGL -lGL`.
   Run `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json ./gl_pixels`
   as a desktop user on a guest with one NVIDIA EGL device. Expect 32/32
-  direct reads and 32/32 reads through a pixel pack buffer. This checks
-  offscreen rendering only.
+  direct reads and 32/32 reads through a pixel pack buffer. The test
+  then draws a red triangle on blue, mirrors it and checks 32512 pixels
+  across both frames. It excludes the diagonal where pixel centres lie
+  on the edge. This checks offscreen rendering only.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,
   XWayland and mesa-utils. This diagnostic uses a fresh profile and

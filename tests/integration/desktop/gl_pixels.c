@@ -15,6 +15,80 @@ static int matches(const unsigned char *p, int red)
            p[2] == 255 - red && p[3] == 255;
 }
 
+static int triangle(void)
+{
+    const char *vertex =
+        "#version 330 core\n"
+        "uniform float direction;\n"
+        "void main() {\n"
+        "  vec2 p = vec2(gl_VertexID == 1 ? 1.0 : -1.0,\n"
+        "                gl_VertexID == 2 ? 1.0 : -1.0);\n"
+        "  gl_Position = vec4(direction * p.x, p.y, 0, 1);\n"
+        "}\n";
+    const char *fragment =
+        "#version 330 core\n"
+        "out vec4 color;\n"
+        "void main() { color = vec4(1, 0, 0, 1); }\n";
+    GLuint program = glCreateProgram();
+    const char *sources[] = {vertex, fragment};
+    for (int i = 0; i < 2; i++) {
+        GLuint shader = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+        glShaderSource(shader, 1, &sources[i], NULL);
+        glCompileShader(shader);
+        GLint compiled;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+        if (!compiled) {
+            char log[1024] = {0};
+            glGetShaderInfoLog(shader, sizeof(log), NULL, log);
+            fprintf(stderr, "%s\n", log);
+            return 1;
+        }
+        glAttachShader(program, shader);
+        glDeleteShader(shader);
+    }
+    glLinkProgram(program);
+    GLint linked;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    CHECK(linked);
+    glUseProgram(program);
+    GLint direction = glGetUniformLocation(program, "direction");
+    CHECK(direction >= 0);
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    enum { side = 128 };
+    unsigned char pixels[side][side][4];
+    glViewport(0, 0, side, side);
+    glClearColor(0, 0, 1, 1);
+    int checked = 0;
+    for (int frame = 0; frame < 2; frame++) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        glUniform1f(direction, frame ? -1 : 1);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glReadPixels(0, 0, side, side, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        CHECK(glGetError() == GL_NO_ERROR);
+        for (int y = 0; y < side; y++) {
+            for (int x = 0; x < side; x++) {
+                int sum = (frame ? side - 1 - x : x) + y;
+                // Ignore pixel centres exactly on the diagonal.
+                if (sum == side - 1)
+                    continue;
+                int red = sum < side - 1 ? 255 : 0;
+                const unsigned char *p = pixels[y][x];
+                if (p[0] != red || p[1] || p[2] != 255 - red || p[3] != 255) {
+                    fprintf(stderr, "frame %d pixel %d,%d got %u,%u,%u,%u\n",
+                            frame, x, y, p[0], p[1], p[2], p[3]);
+                    return 1;
+                }
+                checked++;
+            }
+        }
+    }
+    printf("triangle pixels %d verified\n", checked);
+    return 0;
+}
+
 int main(void)
 {
     PFNEGLQUERYDEVICESEXTPROC devices =
@@ -71,6 +145,7 @@ int main(void)
         printf("%s %d/32\n", mode ? "pack buffer" : "direct", passed);
         failures += 32 - passed;
     }
+    failures += triangle();
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(display, ctx);
     eglTerminate(display);
