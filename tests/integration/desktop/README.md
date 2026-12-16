@@ -63,7 +63,21 @@ system settings. They keep captures and logs on disk.
 * Run `bash inference.sh` with the llama.cpp b8648 Vulkan binaries and
   Qwen model. Set LLAMA_DIR and MODEL for other absolute paths. On our
   595.91.07 image the Vulkan loader also required the NVIDIA EGL vendor
-  installation. For CUDA, set DEVICE=CUDA0, point LLAMA_DIR at a CUDA
+  installation. For the tested RTX 3080 CUDA build, run the following
+  commands as the benchmark user from this directory. Supply absolute
+  paths to the b8648 build and the unpacked NVIDIA Python packages
+  (nvidia-cublas-cu12 12.8.4.1 and nvidia-cuda-runtime-cu12 12.8.90).
+
+  ```sh
+  bash install-inference.sh --bin /path/to/build128/bin --nvidia /path/to/site-packages/nvidia
+  DEVICE=CUDA0 bash inference.sh
+  ```
+
+  The installer checks the exact lab binaries against inference.sha256
+  and copies about 890 MiB to ~/.local/share/nvkvm/llama-b8648-cu128.
+  A second run verifies the installed files. The default model is
+  /opt/kf-perf-bench/assets/qwen.gguf. The system CUDA libraries stay
+  unchanged. For another build, set DEVICE=CUDA0, point LLAMA_DIR at a CUDA
   build of llama-bench and set MODEL to the absolute Qwen path. Make
   the CUDA runtime and cuBLAS libraries available to the loader.
   This benchmark does not verify generated answers.
