@@ -1540,6 +1540,10 @@ static void virtio_nvgpu_device_realize(DeviceState *dev, Error **errp)
 
 	object_property_add_uint32_ptr(OBJECT(dev), "x-tsg-timeslice-us",
 				       &nv->tsg_timeslice_us, OBJ_PROP_FLAG_READWRITE);
+	object_property_add_uint64_ptr(OBJECT(dev), "x-tsg-timeslice-set",
+				       &nv->tsg_timeslice_set, OBJ_PROP_FLAG_READ);
+	object_property_add_uint64_ptr(OBJECT(dev), "x-tsg-timeslice-failed",
+				       &nv->tsg_timeslice_failed, OBJ_PROP_FLAG_READ);
 	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-sent",
 				       &nv->evt_poll_sent, OBJ_PROP_FLAG_READ);
 	object_property_add_uint64_ptr(OBJECT(dev), "evt-poll-deferred",

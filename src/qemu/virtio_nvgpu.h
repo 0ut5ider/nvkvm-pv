@@ -311,6 +311,8 @@ typedef struct VirtIONvgpu {
 	 * change.  Read from isolate worker threads with __atomic_load_n.
 	 */
 	uint32_t            tsg_timeslice_us;
+	uint64_t            tsg_timeslice_set;     /* QOM x-tsg-timeslice-set */
+	uint64_t            tsg_timeslice_failed;  /* QOM x-tsg-timeslice-failed */
 	char               *vram_pool;
 	int                 vram_fd;
 	VramPool            vram;

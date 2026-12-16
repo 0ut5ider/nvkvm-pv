@@ -1632,6 +1632,10 @@ static void nvkvm_set_tsg_timeslice(VirtIONvgpu *nv,
 	int ret = nvkvm_isolate_ioctl(&nv->isolates, req->isolate_id, req->handle_id,
 				      0xc020462au, ctl, sizeof(ctl), &value, sizeof(value),
 				      0, &nvstatus, &fault);
+	if (ret || nvstatus || ctl[7])
+		__atomic_add_fetch(&nv->tsg_timeslice_failed, 1, __ATOMIC_RELAXED);
+	else
+		__atomic_add_fetch(&nv->tsg_timeslice_set, 1, __ATOMIC_RELAXED);
 	if (reported < 8 || ret || nvstatus || ctl[7]) {
 		reported++;
 		fprintf(stderr, "nvkvm: tsg timeslice iso=%u hTsg=0x%x -> %u us "
