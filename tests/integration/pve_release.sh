@@ -1,6 +1,6 @@
 #!/bin/bash
 # ABOUTME: Exercise the pve01 release builder without installing either package.
-# ABOUTME: Verify the exact QEMU pair, companion payload and repeatable output.
+# ABOUTME: Verify the exact QEMU pair, companion payloads and repeatable output.
 set -euo pipefail
 [[ $# == 2 && $1 == --work && -d $2 ]]
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,6 +31,21 @@ grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
 mkdir "$work/runtime"
 RUNTIME_DIRECTORY="$work/runtime" "$helper"
 [[ $(stat -c %s "$work/runtime/gpu0.pool") == 9216 ]]
+ui="$work/one/candidate/nvkvm-pve-ui_1.0-1_all.deb"
+[[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-7)' ]]
+dpkg-deb -x "$ui" "$work/ui"
+dpkg-deb -e "$ui" "$work/ui-control"
+cmp "$repo/packaging/nvkvm-pve-ui.py" "$work/ui/usr/libexec/nvkvm-pve-ui.py"
+cmp "$repo/packaging/nvkvm-pve-ui.js" "$work/ui/usr/share/pve-manager/js/nvkvm-pve-ui.js"
+cmp "$repo/packaging/nvkvm-pve-ui.postinst" "$work/ui-control/postinst"
+cmp "$repo/packaging/nvkvm-pve-ui.prerm" "$work/ui-control/prerm"
+grep -Fx 'interest-noawait /usr/share/pve-manager' "$work/ui-control/triggers"
+[[ $(stat -c %a "$work/ui-control/postinst") == 755 ]]
+# The panel and the pool hook must agree on the pool size and path.
+grep -Fx 'BUDGET_MIB = 9216' "$helper"
+grep -F 'const BUDGET_MIB = 9216;' "$work/ui/usr/share/pve-manager/js/nvkvm-pve-ui.js"
+grep -F 'POOL = Path("/run/nvkvm/gpu0.pool")' "$helper"
+grep -F "const POOL = '/run/nvkvm/gpu0.pool';" "$work/ui/usr/share/pve-manager/js/nvkvm-pve-ui.js"
 build "$work/two"
 diff -r "$work/one" "$work/two"
 if build "$work/one"; then exit 1; fi

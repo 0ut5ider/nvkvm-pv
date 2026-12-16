@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# ABOUTME: Stage the verified pve01 QEMU pair with the boot service and guest hook.
+# ABOUTME: Stage the verified pve01 QEMU pair with the boot service, guest hook and UI panel.
 # ABOUTME: Build a local Debian package without enabling services or changing VMs.
 import argparse
 import hashlib
@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRIAL = "11.1.3-4+nvkvm3"
 STOCK = "11.1.3-4"
 POOL_VERSION = "1.0-7"
+UI_VERSION = "1.0-1"
 HASHES = {
     TRIAL: "1860654599dc1a8ff33ccc79c3d69e625f45a8938e7cbb1c80a3d4124fc4dd5f",
     STOCK: "27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2",
@@ -24,36 +25,62 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def build_pool(destination):
+def build_package(destination, control, files, scripts=()):
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp)
-        control = tree / "DEBIAN"
-        control.mkdir()
-        (control / "control").write_text(f"""Package: nvkvm-pve-pool
+        debian = tree / "DEBIAN"
+        debian.mkdir()
+        (debian / "control").write_text(control)
+        for name, folder, mode in files:
+            target = tree / folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / "packaging" / name, target)
+            target.chmod(mode)
+        for name, script, mode in scripts:
+            shutil.copyfile(ROOT / "packaging" / name, debian / script)
+            (debian / script).chmod(mode)
+        tree.chmod(0o755)
+        paths = sorted((tree / "usr").rglob("*"))
+        with (debian / "md5sums").open("w") as sums:
+            for path in paths:
+                if path.is_file():
+                    checksum = hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+                    print(checksum, path.relative_to(tree), sep="  ", file=sums)
+        subprocess.run(["dpkg-deb", "--root-owner-group", "--build", tree, destination],
+                       check=True, env=dict(os.environ, SOURCE_DATE_EPOCH="1797292800"))
+
+
+def build_pool(destination):
+    build_package(destination, f"""Package: nvkvm-pve-pool
 Version: {POOL_VERSION}
 Architecture: all
 Maintainer: Local Proxmox trial <root@localhost>
 Depends: python3, kmod, nvidia-modprobe, pve-qemu-kvm (= {TRIAL})
 Description: Fixed 9 GiB guest pool and startup check for pve01
  The operator enables the boot service and attaches the hook separately.
-""")
-        for name, folder, mode in [
-            ("nvkvm-pve-pool.py", "usr/libexec", 0o755),
-            ("nvkvm-pve-pool.service", "usr/lib/systemd/system", 0o644),
-        ]:
-            target = tree / folder / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / "packaging" / name, target)
-            target.chmod(mode)
-        tree.chmod(0o755)
-        files = sorted((tree / "usr").rglob("*"))
-        with (control / "md5sums").open("w") as sums:
-            for path in files:
-                if path.is_file():
-                    checksum = hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
-                    print(checksum, path.relative_to(tree), sep="  ", file=sums)
-        subprocess.run(["dpkg-deb", "--root-owner-group", "--build", tree, destination],
-                       check=True, env=dict(os.environ, SOURCE_DATE_EPOCH="1797292800"))
+""", [
+        ("nvkvm-pve-pool.py", "usr/libexec", 0o755),
+        ("nvkvm-pve-pool.service", "usr/lib/systemd/system", 0o644),
+    ])
+
+
+def build_ui(destination):
+    build_package(destination, f"""Package: nvkvm-pve-ui
+Version: {UI_VERSION}
+Architecture: all
+Maintainer: Local Proxmox trial <root@localhost>
+Depends: python3, pve-manager, nvkvm-pve-pool (= {POOL_VERSION})
+Description: GPU (nvkvm) panel in the Proxmox VM view for pve01
+ The panel sets the nvkvm GPU budget in a VM's args line. A file trigger
+ adds the panel again after a pve-manager upgrade replaces the page template.
+""", [
+        ("nvkvm-pve-ui.py", "usr/libexec", 0o755),
+        ("nvkvm-pve-ui.js", "usr/share/pve-manager/js", 0o644),
+    ], [
+        ("nvkvm-pve-ui.postinst", "postinst", 0o755),
+        ("nvkvm-pve-ui.prerm", "prerm", 0o755),
+        ("nvkvm-pve-ui.triggers", "triggers", 0o644),
+    ])
 
 
 def main():
@@ -77,6 +104,7 @@ def main():
         if digest(target) != HASHES[version]:
             raise SystemExit(f"Package changed while staging {path}")
     build_pool(args.output / "candidate" / f"nvkvm-pve-pool_{POOL_VERSION}_all.deb")
+    build_ui(args.output / "candidate" / f"nvkvm-pve-ui_{UI_VERSION}_all.deb")
     with (args.output / "SHA256SUMS").open("x") as sums:
         for path in sorted(args.output.glob("*/*.deb")):
             print(digest(path), path.relative_to(args.output), sep="  ", file=sums)

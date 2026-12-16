@@ -1,0 +1,20 @@
+#!/bin/sh
+# ABOUTME: Add the nvkvm GPU panel to the Proxmox web UI and reload pveproxy.
+# ABOUTME: A pve-manager upgrade replaces the template, so the trigger adds the panel again.
+set -e
+version=$(dpkg-query -W -f='${Version}' nvkvm-pve-ui)
+case "$1" in
+configure)
+    /usr/bin/python3 /usr/libexec/nvkvm-pve-ui.py --apply "$version"
+    ;;
+triggered)
+    if ! /usr/bin/python3 /usr/libexec/nvkvm-pve-ui.py --apply "$version"; then
+        echo "nvkvm-pve-ui: the GPU panel is missing until the template patch is updated" >&2
+        exit 0
+    fi
+    ;;
+*)
+    exit 0
+    ;;
+esac
+systemctl reload-or-try-restart pveproxy.service || true
