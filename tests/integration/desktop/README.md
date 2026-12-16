@@ -372,3 +372,15 @@ The script rejects simultaneous TEST_FIFO and TEST_MUTTER_DIR settings.
 Compare the original build, the candidate twice and the original again.
 The command checks protocol use. Inspect frame counts and attachment
 gaps separately to decide whether the candidate improves motion.
+
+### Replay the three-guest Mutter streaming comparison
+
+Run `python3 stream_gaps.py /path/to/evidence/phase-c/live77/[bp]77[ab]`
+from this directory. The checker pins the two mutter76 library digests.
+It requires native protocol requests, matching transport hashes, ordered
+720p decoder output and a verified CUDA interval covering the capture
+and receiver timestamps. It uses guest wall clocks to check overlap.
+It measures decoder report gaps on the receiver's monotonic clock.
+These gaps exclude startup and the time after the last decoded frame.
+They include FFmpeg processing, hashing and pipe scheduling. They do
+not measure input latency or screen refresh.
