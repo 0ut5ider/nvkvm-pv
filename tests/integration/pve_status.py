@@ -112,6 +112,8 @@ def verify(layout):
         actual = ranges(Path("/proc/locks").read_text(), key)
         check_leases(actual, owners, info.st_size)
         print(pool, sum(b for b, _ in owners), "of", info.st_size, "MiB reserved")
+    if layout == "managed":
+        return {int(private[vmid]["pid"]): vmid for _, vmid, _ in GUESTS}
 
 
 if __name__ == "__main__":
