@@ -610,3 +610,29 @@ with 30 alternating clicks and keys each. Each input changes the color
 and swaps the louder stereo channel. Positive delays mean the receiver
 read the changed audio after it detected the color. Inspect the reported
 gaps separately. Timing checks can pass with gaps in playback.
+
+## Stable Diffusion 1.5 on the inference guest
+
+Use a private ComfyUI v0.3.60 installation with CUDA PyTorch 2.8.0,
+torchvision 0.23.0 and torchaudio 2.8.0. See the local trial files in
+`evidence/phase-c/comfy104` for the dependency list and build logs.
+The trial used the half precision checkpoint
+`Comfy-Org/stable-diffusion-v1-5-archive` at revision
+`9cfd069101959ca3828bf9c04a4419870832b74f`. Verify SHA-256
+`e9476a13728cd75d8279f6ec8bad753a66a1957ca375a1464dc63b37db6e3916`
+for `v1-5-pruned-emaonly-fp16.safetensors`. Expose it as
+`models/checkpoints/sd15.safetensors` under the installation.
+
+1. Record free GPU memory. Start a fresh server as the test user with
+   `python3 main.py --lowvram --disable-all-custom-nodes --disable-api-nodes --disable-auto-launch`.
+   Keep the default loopback address. Use an empty output directory.
+2. Confirm the server reports the RTX 3080 on cuda:0. Run
+   `python3 comfy_prompt.py --count 12` inside the same guest with Pillow.
+3. Check the server log for model placement and completed jobs.
+   Stop the server and verify free GPU memory returns to the original value.
+
+The client queues one 20-step Euler job at a time. Each row gives seed,
+filename, elapsed seconds through completion polling, luminance standard
+deviation and SHA-256 of decoded RGB pixels. The first job includes model
+loading. The client rejects failed jobs, unexpected dimensions, very low
+contrast and repeated pixels across seeds. Inspect subject quality separately.
