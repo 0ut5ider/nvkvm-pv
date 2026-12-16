@@ -13,7 +13,15 @@ from pathlib import Path
 
 POOL = Path("/run/nvkvm/gpu0.pool")
 CONFIG = Path("/etc/nvkvm/pve.conf")
+HELPER = Path("/usr/libexec/nvkvm-pve-pool.py")
 DEFAULT_RESERVE_MIB = 1024
+# The packaged QEMU accepts a vram-pool budget only on this driver (src/qemu/virtio_nvgpu.c).
+SUPPORTED_DRIVER = "595.91.07"
+# Each setting in CONFIG: (allowed value, default).
+SETTINGS = {
+    "host_reserve_mib": (r"0|[1-9][0-9]{0,6}", str(DEFAULT_RESERVE_MIB)),
+    "hookscript": (r"[A-Za-z][A-Za-z0-9_.-]*:snippets/[A-Za-z0-9_.-]+", "local:snippets/nvkvm-pve-pool.py"),
+}
 # QEMU refuses a pool file larger than this (src/qemu/nvkvm_vram.h).
 MAX_POOL_MIB = 1048576
 MODESET = Path("/dev/nvidia-modeset")
@@ -41,37 +49,98 @@ def prepare_modeset(node, devices):
     check_modeset(node)
 
 
-def read_reserve(config):
+def read_setting(config, key):
+    pattern, default = SETTINGS[key]
     try:
         text = config.read_text()
     except FileNotFoundError:
-        return DEFAULT_RESERVE_MIB
+        return default
     for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("host_reserve_mib="):
-            value = line.split("=", 1)[1].strip()
-            if not re.fullmatch(r"0|[1-9][0-9]{0,6}", value):
-                raise SystemExit(f"host_reserve_mib in {config} must be a whole number of MiB")
-            return int(value)
-    return DEFAULT_RESERVE_MIB
+        name, sep, value = line.strip().partition("=")
+        if sep and name.strip() == key:
+            value = value.strip()
+            if not re.fullmatch(pattern, value):
+                raise SystemExit(f"{key} in {config} is not valid: {value!r}")
+            return value
+    return default
 
 
-def write_reserve(config, reserve, total_mib):
-    if not re.fullmatch(r"0|[1-9][0-9]{0,6}", str(reserve)) or int(reserve) >= total_mib:
-        raise SystemExit(f"The host reserve must be a whole number of MiB below the GPU's {total_mib} MiB")
+def write_setting(config, key, value):
+    """Sets one key in CONFIG and keeps every other line."""
+    pattern, _ = SETTINGS[key]
+    value = str(value)
+    if not re.fullmatch(pattern, value):
+        raise SystemExit(f"{key} is not valid: {value!r}")
+    try:
+        lines = config.read_text().splitlines()
+    except FileNotFoundError:
+        lines = ["# nvkvm settings for this Proxmox host. host_reserve_mib takes effect at the next host boot."]
+    replaced = False
+    for i, line in enumerate(lines):
+        name, sep, _ = line.strip().partition("=")
+        if sep and name.strip() == key:
+            lines[i] = f"{key}={value}"
+            replaced = True
+    if not replaced:
+        lines.append(f"{key}={value}")
     config.parent.mkdir(mode=0o755, exist_ok=True)
-    text = ("# nvkvm GPU memory kept for the host, in MiB. The guest pool is the rest of GPU 0.\n"
-            "# Takes effect at the next host boot.\n"
-            f"host_reserve_mib={int(reserve)}\n")
     fd, tmp = tempfile.mkstemp(dir=config.parent, prefix=".pve.conf.")
     try:
         with os.fdopen(fd, "w") as stream:
-            stream.write(text)
+            stream.write("\n".join(lines) + "\n")
         os.chmod(tmp, 0o644)
         os.replace(tmp, config)
     except BaseException:
         os.unlink(tmp)
         raise
+
+
+def read_reserve(config):
+    return int(read_setting(config, "host_reserve_mib"))
+
+
+def write_reserve(config, reserve, total_mib):
+    if not re.fullmatch(r"0|[1-9][0-9]{0,6}", str(reserve)) or int(reserve) >= total_mib:
+        raise SystemExit(f"The host reserve must be a whole number of MiB below the GPU's {total_mib} MiB")
+    write_setting(config, "host_reserve_mib", int(reserve))
+
+
+def driver_version(proc_text):
+    """Returns the driver version from /proc/driver/nvidia/version."""
+    match = re.search(r"Kernel Module(?: for \S+)?\s+([0-9]+\.[0-9.]+)\s", proc_text)
+    if not match:
+        raise SystemExit("Cannot read the NVIDIA driver version. Is the NVIDIA driver loaded?")
+    return match.group(1)
+
+
+def check_driver(version):
+    if version != SUPPORTED_DRIVER:
+        raise SystemExit(f"Host NVIDIA driver {version} is not supported by this nvkvm QEMU, which needs "
+                         f"{SUPPORTED_DRIVER}. GPU VMs cannot start until the driver or nvkvm matches.")
+
+
+def hookscript_path(volid):
+    result = subprocess.run(["/usr/sbin/pvesm", "path", volid], capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise SystemExit(f"Cannot resolve hookscript {volid}: {result.stderr.strip()}")
+    return Path(result.stdout.strip())
+
+
+def check_hookscript(volid, path, helper=HELPER):
+    if not path.exists():
+        raise SystemExit(f"Hookscript {volid} does not exist. Run {HELPER} --install-hookscript.")
+    if os.path.realpath(path) != os.path.realpath(helper):
+        raise SystemExit(f"Hookscript {volid} ({path}) is not a link to {helper}.")
+
+
+def install_hookscript(volid, path, helper=HELPER):
+    """Links the snippet volume to the packaged helper, so it updates with the package."""
+    if path.is_symlink() or path.exists():
+        check_hookscript(volid, path, helper)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(helper)
+    check_hookscript(volid, path, helper)
 
 
 def pool_size(total_mib, reserve_mib):
@@ -203,9 +272,23 @@ def prepare_pool(pool, size):
     check_pool(pool)
 
 
-def status(pool, config, locks):
+def proc_version():
+    return Path("/proc/driver/nvidia/version").read_text()
+
+
+def status(pool, config, locks, resolve=hookscript_path, proc_version=proc_version):
     report = {"host_reserve_mib": None, "pool_mib": None, "held_mib": None,
-              "free_mib": None, "next_pool_mib": None}
+              "free_mib": None, "next_pool_mib": None, "hookscript": None,
+              "supported_driver": SUPPORTED_DRIVER}
+    try:
+        report["hookscript"] = read_setting(config, "hookscript")
+        check_hookscript(report["hookscript"], resolve(report["hookscript"]))
+    except (OSError, SystemExit, subprocess.SubprocessError) as error:
+        report["hookscript_error"] = str(error)
+    try:
+        check_driver(driver_version(proc_version()))
+    except (OSError, SystemExit) as error:
+        report["driver_error"] = str(error)
     try:
         report["host_reserve_mib"] = read_reserve(config)
     except SystemExit as error:
@@ -236,8 +319,13 @@ def main(argv):
         print(json.dumps(status(POOL, CONFIG, Path("/proc/locks").read_text())))
     elif len(argv) == 3 and argv[1] == "--set-reserve":
         write_reserve(CONFIG, argv[2], gpu_info()["total_mib"])
+    elif argv[1:] == ["--install-hookscript"]:
+        volid = read_setting(CONFIG, "hookscript")
+        install_hookscript(volid, hookscript_path(volid))
+        print(f"Hookscript {volid} links to {HELPER}")
     elif len(argv) >= 3 and argv[1].isdecimal():
         if argv[2] == "pre-start":
+            check_driver(driver_version(proc_version()))
             args = guest_args(argv[1])
             pool_mib = check_pool(POOL)
             budget = check_guest_args(args, pool_mib)
@@ -246,7 +334,8 @@ def main(argv):
                    for opt, value in zip(args, args[1:])):
                 check_modeset(MODESET)
     else:
-        raise SystemExit("Expected a systemd invocation, --status, --set-reserve MIB, or VM ID and hook phase")
+        raise SystemExit("Expected a systemd invocation, --status, --set-reserve MIB, --install-hookscript, "
+                         "or VM ID and hook phase")
 
 
 if __name__ == "__main__":

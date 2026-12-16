@@ -10,6 +10,7 @@ const NvkvmArgs = require(path.join(__dirname, '../../packaging/nvkvm-pve-ui.js'
 const GPU = '-device virtio-nvgpu-pci-non-transitional,id=nvkvm0,vram-mib=4096,vram-pool=/run/nvkvm/gpu0.pool';
 const pve01 = `${GPU} -device nvkvm-gpu,addr=7`;
 const on = (mib, display = true) => ({ enabled: true, mib, display });
+const HOOK = 'trial:snippets/nvkvm-pve-pool.py';
 
 test('reads the pve01 desktop VM', () => {
     assert.deepEqual(NvkvmArgs.read(pve01), { enabled: true, mib: 4096, display: true });
@@ -71,17 +72,17 @@ test('budget must be a whole MiB count inside the pool on this host', () => {
 });
 
 test('config change sets args and the pool hook', () => {
-    const hook = NvkvmArgs.HOOKSCRIPT;
-    assert.deepEqual(NvkvmArgs.configChange({ machine: 'q35' }, on(4096), 9216), { args: pve01, hookscript: hook });
-    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, on(4096), 9216), {});
-    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, { enabled: false }, 9216),
+    const hook = HOOK;
+    assert.deepEqual(NvkvmArgs.configChange({ machine: 'q35' }, on(4096), 9216, HOOK), { args: pve01, hookscript: hook });
+    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, on(4096), 9216, HOOK), {});
+    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, { enabled: false }, 9216, HOOK),
         { delete: 'args,hookscript' });
     assert.deepEqual(NvkvmArgs.configChange({ args: `-cpu host ${pve01}`, hookscript: 'local:snippets/other.pl' },
-        { enabled: false }, 9216), { args: '-cpu host' });
+        { enabled: false }, 9216, HOOK), { args: '-cpu host' });
 });
 
 test('config change refuses to replace another hookscript', () => {
-    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl', machine: 'q35' }, on(1024), 9216),
+    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl', machine: 'q35' }, on(1024), 9216, HOOK),
         /already uses hookscript/);
 });
 
@@ -103,18 +104,18 @@ test('the panel file is not strict mode, so ExtJS callParent can find its caller
 });
 
 test('turning the GPU off works without a pool; turning it on or resizing needs one', () => {
-    const config = { args: pve01, hookscript: NvkvmArgs.HOOKSCRIPT, machine: 'q35' };
-    assert.deepEqual(NvkvmArgs.configChange(config, { enabled: false }, null), { delete: 'args,hookscript' });
-    assert.throws(() => NvkvmArgs.configChange(config, on(2048), null), /pool is not available/);
-    assert.throws(() => NvkvmArgs.configChange({ machine: 'q35' }, on(2048), undefined), /pool is not available/);
+    const config = { args: pve01, hookscript: HOOK, machine: 'q35' };
+    assert.deepEqual(NvkvmArgs.configChange(config, { enabled: false }, null, HOOK), { delete: 'args,hookscript' });
+    assert.throws(() => NvkvmArgs.configChange(config, on(2048), null, HOOK), /pool is not available/);
+    assert.throws(() => NvkvmArgs.configChange({ machine: 'q35' }, on(2048), undefined, HOOK), /pool is not available/);
 });
 
 test('the display device is refused on i440fx, where slot 7 holds the SATA controller', () => {
     for (const machine of [undefined, 'pc', 'pc-i440fx-9.2']) {
-        assert.throws(() => NvkvmArgs.configChange({ machine }, on(2048), 9216), /q35/, String(machine));
-        assert.deepEqual(NvkvmArgs.configChange({ machine }, on(2048, false), 9216).args, GPU.replace('4096', '2048'));
+        assert.throws(() => NvkvmArgs.configChange({ machine }, on(2048), 9216, HOOK), /q35/, String(machine));
+        assert.deepEqual(NvkvmArgs.configChange({ machine }, on(2048, false), 9216, HOOK).args, GPU.replace('4096', '2048'));
     }
-    assert.ok(NvkvmArgs.configChange({ machine: 'pc-q35-9.2' }, on(2048), 9216).args.endsWith('nvkvm-gpu,addr=7'));
+    assert.ok(NvkvmArgs.configChange({ machine: 'pc-q35-9.2' }, on(2048), 9216, HOOK).args.endsWith('nvkvm-gpu,addr=7'));
     assert.equal(NvkvmArgs.isQ35('q35'), true);
     assert.equal(NvkvmArgs.isQ35(undefined), false);
 });
@@ -151,4 +152,13 @@ test('every API request names its method, so a read with params is never sent as
     for (const call of calls) {
         assert.match(call, /method: '(GET|PUT)'/, call);
     }
+});
+
+test('the hookscript comes from the host, and the GPU cannot be turned on without it', () => {
+    assert.deepEqual(NvkvmArgs.configChange({ machine: 'q35' }, on(1024), 9216, 'local:snippets/nvkvm-pve-pool.py'),
+        { args: pve01.replace('4096', '1024'), hookscript: 'local:snippets/nvkvm-pve-pool.py' });
+    assert.throws(() => NvkvmArgs.configChange({ machine: 'q35' }, on(1024), 9216, null), /hookscript is not installed/);
+    // Turning the GPU off still works; an unknown hookscript is left in place.
+    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: HOOK }, { enabled: false }, 9216, null),
+        { delete: 'args' });
 });

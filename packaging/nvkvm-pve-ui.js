@@ -6,7 +6,6 @@ const NvkvmArgs = (function () {
     // These match the pool helper in /usr/libexec/nvkvm-pve-pool.py.
     const POOL = '/run/nvkvm/gpu0.pool';
     const MAX_POOL_MIB = 1048576;
-    const HOOKSCRIPT = 'trial:snippets/nvkvm-pve-pool.py';
     const GPU_DEVICE = 'virtio-nvgpu-pci-non-transitional';
     const DISPLAY_DEVICE = 'nvkvm-gpu,addr=7';
 
@@ -113,8 +112,9 @@ const NvkvmArgs = (function () {
         return words.join(' ');
     }
 
-    // Returns the API parameters that move a VM config to the wanted GPU state.
-    function configChange(config, wanted, poolMib) {
+    // Returns the API parameters that move a VM config to the wanted GPU state. hookscript is the
+    // host's nvkvm hookscript volume from the pool status, or null when it is not installed.
+    function configChange(config, wanted, poolMib, hookscript) {
         const params = {};
         const remove = [];
         if (wanted.enabled && wanted.display && !read(config.args).display && !isQ35(config.machine)) {
@@ -129,11 +129,15 @@ const NvkvmArgs = (function () {
                 params.args = args;
             }
         }
+        if (wanted.enabled && !hookscript) {
+            throw new Error('The nvkvm hookscript is not installed on this host, so the GPU cannot be turned on. '
+                + 'See the GPU (nvkvm) panel of the node.');
+        }
         if (wanted.enabled && !config.hookscript) {
-            params.hookscript = HOOKSCRIPT;
-        } else if (wanted.enabled && config.hookscript !== HOOKSCRIPT) {
-            throw new Error(`The VM already uses hookscript ${config.hookscript}. nvkvm needs ${HOOKSCRIPT}.`);
-        } else if (!wanted.enabled && config.hookscript === HOOKSCRIPT) {
+            params.hookscript = hookscript;
+        } else if (wanted.enabled && config.hookscript !== hookscript) {
+            throw new Error(`The VM already uses hookscript ${config.hookscript}. nvkvm needs ${hookscript}.`);
+        } else if (!wanted.enabled && hookscript && config.hookscript === hookscript) {
             remove.push('hookscript');
         }
         if (remove.length) {
@@ -187,7 +191,7 @@ const NvkvmArgs = (function () {
         return { rows, total, atBoot };
     }
 
-    return { POOL, HOOKSCRIPT, isQ35, read, write, configChange, configured, bookings };
+    return { POOL, isQ35, read, write, configChange, configured, bookings };
 })();
 
 if (typeof module !== 'undefined') {
@@ -284,6 +288,11 @@ if (typeof Ext !== 'undefined') {
                         note += ' ' + Ext.String.format(gettext('Not counted, config not readable: VM {0}.'),
                             others.unreadable.join(', '));
                     }
+                    for (const hostProblem of [pool.driver_error, pool.hookscript_error]) {
+                        if (hostProblem) {
+                            note += '<br>' + Ext.htmlEncode(hostProblem);
+                        }
+                    }
                     setStatus(note);
                     me.down('#save').setDisabled(!!problem);
                 } catch (response) {
@@ -305,7 +314,9 @@ if (typeof Ext !== 'undefined') {
                 };
                 let params;
                 try {
-                    params = NvkvmArgs.configChange(loaded.config, wanted, loaded.pool.pool_mib);
+                    const pool = loaded.pool;
+                    params = NvkvmArgs.configChange(loaded.config, wanted, pool.pool_mib,
+                        pool.hookscript_error ? null : pool.hookscript);
                 } catch (error) {
                     Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(error.message));
                     return;
@@ -423,6 +434,10 @@ if (typeof Ext !== 'undefined') {
                         booked += ' ' + gettext('Not all VMs that start at boot fit; the last to start will fail.');
                     }
                     set('#booked', booked);
+                    const checks = [pool.driver_error, pool.hookscript_error].filter(Boolean).map(Ext.htmlEncode);
+                    set('#checks', checks.length ? checks.join('<br>') : Ext.String.format(
+                        gettext('Driver {0} is supported. Hookscript {1} is installed.'),
+                        Ext.htmlEncode(pool.supported_driver), Ext.htmlEncode(pool.hookscript)));
                     me.down('#reserve').setValue(pool.host_reserve_mib);
                     let next = pool.reserve_error ? Ext.htmlEncode(pool.reserve_error) : '';
                     if (pool.next_pool_mib && pool.next_pool_mib !== pool.pool_mib) {
@@ -466,6 +481,7 @@ if (typeof Ext !== 'undefined') {
                         { xtype: 'displayfield', itemId: 'gpu', fieldLabel: gettext('GPU') },
                         { xtype: 'displayfield', itemId: 'pool', fieldLabel: gettext('Guest pool') },
                         { xtype: 'displayfield', itemId: 'booked', fieldLabel: gettext('Booked') },
+                        { xtype: 'displayfield', itemId: 'checks', fieldLabel: gettext('Host checks') },
                         {
                             xtype: 'fieldcontainer',
                             fieldLabel: gettext('Host reserve (MiB)'),
