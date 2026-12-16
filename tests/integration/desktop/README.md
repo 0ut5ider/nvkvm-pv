@@ -97,6 +97,17 @@ system settings. They keep captures and logs on disk.
   every 100 ms limits timing precision.
   Interrupt counts include other users of the same virtual GPU.
   The test checks packet production. Use encode.sh for decoded content.
+* Run `python3 nvenc_retry.py --jobs 320` to measure recovery on
+  replayable 720p H.264 input. The test retries once in a new FFmpeg
+  process only for initialization error 20 with no output. It stops
+  on timeout, other errors, partial output or failed verification.
+  Each completed job must decode exactly 60 frames with at least 25 dB
+  average peak signal-to-noise ratio per frame against the generated
+  source. This threshold screens for gross corruption. Each attempt
+  prints a JSON record. Count first-attempt failures even on exit zero.
+  This experiment does not change the driver or retry live streams.
+  Run `python3 -B -m unittest discover -s tests/integration/desktop`
+  from the repository root to test retry boundaries without a GPU.
 * Run `bash encode-segments.sh` with FFmpeg and ffprobe to test a
   continuous recording split into 96 three-second Matroska files.
   It checks packet counts, decodes the first frame of each file
