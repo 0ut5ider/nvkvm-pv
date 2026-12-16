@@ -654,3 +654,21 @@ client request fits within the GL benchmark and video progress reports,
 and the idle run has the same seed. The server times exclude polling.
 The GL benchmark measures a single scene. The separate presentation
 probe measures a shared memory surface on the same virtual monitor.
+
+For the peer comparison, pass the workload explicitly. From this
+directory, set `root="$EVIDENCE/comfy104"` and run the following.
+
+```sh
+for peers in idle video ai both; do
+    python3 -B comfy_mixed.py --peers "$peers" "$root/b104" "$root/${peers}106"
+done
+```
+
+Each trial includes host/samples from split106/sample.py. The sampler
+uses the three QEMU process IDs from the live status check. Update the
+IDs before a new run. Each row gives host epoch time, graphics and video
+clocks in MHz, encoder session count, performance state, used GPU bytes,
+host busy ticks, cumulative CPU pressure in microseconds, then desktop,
+AI and media process ticks. The test host uses 100 ticks per second.
+The replay discards samples outside the common time window. Host busy
+cores already include time spent running the guests.
