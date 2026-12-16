@@ -440,3 +440,9 @@ It checks both transfers and the live receiver's distinct frame count.
 The receiver rate includes buffered output and excludes startup before
 the first frame hash. The host wait estimate averages two virtual CPUs
 over the middle of each sample. Guest busy time covers the full sample.
+
+Run `python3 generation_stream.py /path/to/evidence/phase-c/generate83/b83`.
+The checker requires eight complete answers and at least one entire
+inference job during both capture and decoding. It compares the ordered
+frame hashes from software decoding on the sender and CUVID on the
+receiver. Identical pictures can recur in the rotating cube scene.

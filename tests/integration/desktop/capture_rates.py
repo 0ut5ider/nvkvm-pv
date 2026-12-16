@@ -111,10 +111,13 @@ def report_cpu(log, sched, modes):
         print(f"{mode} guest busy {busy:.1%} host run queue wait per vCPU {wait:.2%}")
 
 
-def verify_transfer(read, log):
+def verify_transfer(read, log, *, live_only=False):
     if read("receiver.done").strip() != "0":
         raise ValueError("receiver failed")
-    for mode, remote in (("net", "net"), ("live", "received")):
+    transfers = [("live", "received")]
+    if not live_only:
+        transfers.append(("net", "net"))
+    for mode, remote in transfers:
         digest = re.search(rf"^([0-9a-f]{{64}})  {mode}\.ts$", read("decode-check"), re.M)
         if not digest or f"{digest[1]}  {remote}.ts" not in read("receiver.log").splitlines():
             raise ValueError("transport stream mismatch")
@@ -122,12 +125,19 @@ def verify_transfer(read, log):
     hashes = [line.split(",")[-1].strip() for line in read("decoded.md5").splitlines()
               if line.startswith("0,")]
     ticks = [int(line.split()[0]) for line in read("times").splitlines()]
-    if not (len(hashes) == len(set(hashes)) == len(ticks) == count and count > 1):
+    if not (len(hashes) == len(ticks) == count and count > 1):
         raise ValueError("inconsistent receiver counts")
+    if live_only:
+        source = [line.split(",")[-1].strip() for line in read("sender.md5").splitlines()
+                  if line.startswith("0,")]
+        if hashes != source or any(not re.fullmatch("[0-9a-f]{32}", h) for h in hashes):
+            raise ValueError("decoded frame sequence mismatch")
+    elif len(set(hashes)) != count:
+        raise ValueError("unexpected repeated frames")
     if any(b <= a for a, b in zip(ticks, ticks[1:])):
         raise ValueError("invalid receiver timestamps")
     rate = (count - 1) * 1e9 / (ticks[-1] - ticks[0])
-    print(f"receiver {count} distinct frames, {rate:.2f}/s between first and last hash")
+    print(f"receiver {count} frames, {len(set(hashes))} distinct, {rate:.2f}/s between first and last hash")
 
 
 if __name__ == "__main__":
