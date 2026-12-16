@@ -30,7 +30,7 @@ grep -Fx 'ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare
 grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
 # The build host has no GPU and no pool; the packaged helper still reports both as errors.
 "$helper" --status | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["host_reserve_mib"]==1024 and "pool_error" in r and "gpu_error" in r'
-ui="$work/one/candidate/nvkvm-pve-ui_1.1-1_all.deb"
+ui="$work/one/candidate/nvkvm-pve-ui_1.1-2_all.deb"
 [[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-8)' ]]
 dpkg-deb -x "$ui" "$work/ui"
 dpkg-deb -e "$ui" "$work/ui-control"

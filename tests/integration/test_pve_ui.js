@@ -95,3 +95,9 @@ test('configured total counts other GPU VMs, running or not, and names unreadabl
     ];
     assert.deepEqual(NvkvmArgs.configured(vms, '999047'), { mib: 7168, unreadable: [9024] });
 });
+
+test('the panel file is not strict mode, so ExtJS callParent can find its caller', () => {
+    // In strict mode Function.caller is null, callParent fails, and the whole Proxmox UI stays gray.
+    const source = require('node:fs').readFileSync(path.join(__dirname, '../../packaging/nvkvm-pve-ui.js'), 'utf8');
+    assert.doesNotMatch(source, /^\s*['"]use strict['"]/m);
+});

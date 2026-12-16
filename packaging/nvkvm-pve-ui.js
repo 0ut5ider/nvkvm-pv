@@ -1,6 +1,6 @@
 // ABOUTME: Adds "GPU (nvkvm)" panels to the Proxmox web UI: per VM (GPU on/off, budget, display) and per node (pool).
 // ABOUTME: The VM panel rewrites only the nvkvm devices in the args line; Proxmox applies it at the next VM start.
-'use strict';
+// No 'use strict' here: ExtJS callParent finds its caller through Function.caller, which strict mode hides.
 
 const NvkvmArgs = (function () {
     // These match the pool helper in /usr/libexec/nvkvm-pve-pool.py.

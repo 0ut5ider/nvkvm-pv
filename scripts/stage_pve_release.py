@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRIAL = "11.1.3-4+nvkvm3"
 STOCK = "11.1.3-4"
 POOL_VERSION = "1.0-8"
-UI_VERSION = "1.1-1"
+UI_VERSION = "1.1-2"
 HASHES = {
     TRIAL: "1860654599dc1a8ff33ccc79c3d69e625f45a8938e7cbb1c80a3d4124fc4dd5f",
     STOCK: "27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2",
