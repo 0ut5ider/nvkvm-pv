@@ -1,0 +1,19 @@
+--- a/gdk/wayland/gdkdisplay-wayland.h
++++ b/gdk/wayland/gdkdisplay-wayland.h
+@@ -121,2 +121,3 @@
+   GList *on_has_globals_closures;
++  gboolean initial_registry_received;
+
+--- a/gdk/wayland/gdkdisplay-wayland.c
++++ b/gdk/wayland/gdkdisplay-wayland.c
+@@ -564,2 +564,6 @@
+                        GUINT_TO_POINTER (id), g_strdup (interface));
++
++  /* A remote compositor can announce another seat after startup. */
++  if (display_wayland->initial_registry_received)
++    process_on_globals_closures (display_wayland);
+ }
+@@ -660,2 +664,3 @@
+
++  display_wayland->initial_registry_received = TRUE;
+   process_on_globals_closures (display_wayland);

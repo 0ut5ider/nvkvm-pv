@@ -549,3 +549,18 @@ keyboard-only control should fail. The client script in each evidence
 directory uses a dedicated virtual display. Its focus click could
 activate a control on a different screen. Do not automate that click
 on a user's desktop.
+
+### GTK Wayland seat recovery
+
+Apply `gtk-wayland-seat.patch` with `patch -F0 -p1` in a fresh Debian
+gtk+3.0 3.24.49-3 or gtk4 4.18.6+ds-2 source tree. Use an isolated
+build. Enable `-Dbroadway_backend=true` for GTK 3 to match Debian.
+The trial uses a private directory with libgdk-3.so.0 for GTK 3 or
+libgtk-4.so.1 for GTK 4. Set LD_LIBRARY_PATH for the application only.
+The GTK 4 trial runs rdp_gtk4.py with GSK_RENDERER=vulkan,
+GDK_DEBUG=vulkan and the NVIDIA Vulkan driver manifest.
+
+Run `python3 -B rdp_rejoin.py "$EVIDENCE/gtk100/d100" 3` and repeat
+for b100 and f100. The stock GTK 4 control e100 lost input after
+disconnect. See the trial directories for the client and server
+commands. Use only the isolated link and a dedicated test display.

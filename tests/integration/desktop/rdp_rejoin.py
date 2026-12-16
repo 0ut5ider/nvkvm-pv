@@ -56,7 +56,17 @@ def check(root, sessions):
               "combined median/p95", median(times), sorted(times)[28])
         for n in range(i*30, i*30+30, 2):
             app.extend(["click 500.0 400.0", f"{n+1} #f06020", "key 32", f"{n+2} #2060e0"])
-    actual = [line for line in read("app.log").splitlines()
+    output = read("app.log")
+    if "GSK_RENDERER=vulkan" in read("server.sh"):
+        devices = re.findall(r"^Vulkan Device \d+:\n    (.+)$", output, re.M)
+        if devices != ["NVIDIA GeForce RTX 3080 (Discrete GPU)"]:
+            raise ValueError("unexpected Vulkan devices")
+        expected = [f"{n} GskVulkanRenderer" for n in range(1, sessions*30+1)]
+        if read("render.log").splitlines() != expected:
+            raise ValueError("missing GTK Vulkan responses")
+        output = "\n".join(line for line in output.splitlines()
+                           if not line.startswith(("Extension available:", "Vulkan Device ", "    ")))
+    actual = [line for line in output.splitlines()
               if line and "dbind-WARNING" not in line]
     if actual != app:
         raise ValueError("application state did not continue across reconnects")
