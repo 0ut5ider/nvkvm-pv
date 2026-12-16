@@ -13,11 +13,13 @@ RuntimeDirectoryPreserve=yes
 # starts. After a cold boot nothing else on the host has opened the GPU yet,
 # so those nodes do not exist until this creates them.
 # Without -u, -c N creates /dev/nvidiaN; minor 255 is /dev/nvidiactl.
-# With -u, -c names a UVM minor instead, and -u alone creates no node.
+# With -u, -c N creates /dev/nvidia-uvm at minor N and /dev/nvidia-uvm-tools
+# at N+1, replacing existing nodes. CUDA needs minor 0, so call it only with
+# -c 0: -u -c 1 moves /dev/nvidia-uvm onto the tools minor and cuInit fails.
+# -u alone loads the module but creates no node.
 ExecStartPre=/usr/bin/nvidia-modprobe -c 0
 ExecStartPre=/usr/bin/nvidia-modprobe -c 255
 ExecStartPre=/usr/bin/nvidia-modprobe -u -c 0
-ExecStartPre=/usr/bin/nvidia-modprobe -u -c 1
 ExecStartPre=/usr/sbin/modprobe nvidia_modeset
 ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare-modeset
 ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py
