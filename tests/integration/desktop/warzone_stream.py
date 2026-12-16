@@ -86,7 +86,8 @@ def check_overlap(root, reference, log):
     count = sum(first+viewer[1] < a+ai[0] and b+ai[1] < last+viewer[0] for a, b in jobs)
     require(count > 0, "no complete prompt during receiver session")
     print(root.name, "complete prompts during receiver session", count)
-    if 'trace(pid,"sender"' in (root / "desktop").read_text() or (root / "sender.trace").exists():
+    if ((root / "sender.trace").exists() or
+            ((root / "desktop").exists() and 'trace(pid,"sender"' in (root / "desktop").read_text())):
         for role, bounds in (("receiver", viewer), ("sender", desktop)):
             stops = pauses((root / (role + ".trace")).read_text().splitlines())
             print(role, "I/O pauses >=1s (duration, earliest and latest host start)",

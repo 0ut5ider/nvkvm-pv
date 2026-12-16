@@ -833,3 +833,31 @@ software.md5 exists, it also compares the received frame prefix with
 that offline decode. A matching prefix never qualifies a partial run.
 Expect failures for cuda115b (sender), relay115 (different file digest)
 and relay115b (no final decoder byte count after a timeout).
+
+For local116, replay the recording from relay115b on the media VM.
+The input is 63,070,052 bytes. Verify its SHA-256 against live.sha256,
+detach the temporary network and play the file at its recorded rate.
+Keep the same SDL window, grayscale output and screen sampling.
+Use the software reference from the original desktop VM for all modes.
+
+```sh
+reference="$EVIDENCE/native115/relay115b/software.md5"
+python3 -B local_playback.py "$EVIDENCE/local116/idle116" "$reference" idle
+python3 -B local_playback.py "$EVIDENCE/local116/soft116" "$reference" software
+python3 -B local_playback.py "$EVIDENCE/local116/ai116" "$reference" ai
+python3 -B local_playback.py "$EVIDENCE/local116/enc116" "$reference" encode
+python3 -B local_playback.py "$EVIDENCE/local116/mix116b" "$reference" ai-encode
+# Expected failure at frame 1119
+python3 -B local_playback.py "$EVIDENCE/local116/mix116" "$reference" ai-encode
+```
+
+The AI checks require Pillow. The checker verifies the decoded probes,
+GPU decoder activity and overlap with the specified peers. It reports
+the largest interval between decoded probes. The timestamps measure
+decoder output, not monitor refresh. The independent encoder reads a
+file, encodes 3600 frames with NVENC and discards the output. This
+measures contention without a live transport or desktop capture.
+Reject a two-second interval without encoder frame progress even if
+FFmpeg keeps reporting and the shell writes zero to trial.done. In
+mix116 the service timed out. In mix116b a separate 79-second timeout
+applied to FFmpeg inside the service.
