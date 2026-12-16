@@ -4,6 +4,19 @@ Use disposable guests. Start one script per guest together and retain each
 exit code and log. The scripts do not provision a guest or modify its
 system settings. They keep captures and logs on disk.
 
+* For the Warzone 2100 test, use the GNOME guest with bubblewrap,
+  Python 3 and the game dependencies. Extract the Debian 13 packages
+  warzone2100, warzone2100-data, libphysfs1 and libminiupnpc18 with
+  `dpkg-deb -x` into one empty directory. From that directory run
+  `dbus-run-session -- bash /path/to/warzone.sh` as a regular user
+  with video and render access. The script starts its own GNOME shell
+  and runs the game without networking. It requests termination after
+  30 seconds and checks the shutdown log. It counts Wayland commits
+  from seconds 5 to 25 after the first EGL commit. These counts do
+  not establish display rate or input latency. Set `WZ_BACKEND=vulkan`
+  to diagnose Vulkan startup. That mode returns 1 for startup failure
+  or 2 for manual inspection after a full run.
+
 * Run `bash wayland.sh` on the desktop guest. Install Weston 14, FFmpeg,
   Python 3, glmark2-es2-wayland, libegl1, libegl-nvidia0, nvidia-egl-icd,
   libnvidia-egl-gbm1 and Debian libnvidia-egl-wayland1. The script selects
