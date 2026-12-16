@@ -510,3 +510,10 @@ before GNOME. The checker requires one continuous source match per
 interval and a gap between them. It also checks Qwen answers and
 identifies jobs within the overall receiver span including downtime.
 The launch scripts and logs are in the corresponding trial directory.
+
+Run `python3 -B stream_input.py "$EVIDENCE/input96/b96"` to replay
+the six interactive viewer sessions. The checker compares the input
+log, Wayland events, GTK colors and receiver crops. Both timing
+measurements use the receiver monotonic clock. The trial directory
+contains the sender and receiver scripts. The first attempt in a96
+failed before the application received its first space.
