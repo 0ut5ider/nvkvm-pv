@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # ABOUTME: Report physical GPU use separately from private Proxmox pool reservations.
 # ABOUTME: Attribute NVIDIA process memory to verified QEMU PIDs and direct children.
+import argparse
 import contextlib
 import ctypes as c
 import json
@@ -25,6 +26,32 @@ class Memory(c.Structure):
 
 class Utilization(c.Structure):
     _fields_ = [("gpu", c.c_uint), ("memory", c.c_uint)]
+
+
+class Reading(c.Structure):
+    _fields_ = [("pid", c.c_uint), ("timestamp", c.c_ulonglong),
+                ("sm", c.c_uint), ("memory", c.c_uint),
+                ("encoder", c.c_uint), ("decoder", c.c_uint)]
+
+
+def activity(owners, before, after, rows, start, end):
+    latest = {}
+    for row in rows:
+        if start < row.timestamp <= end:
+            if row.pid not in latest or row.timestamp > latest[row.pid].timestamp:
+                latest[row.pid] = row
+    result = {vmid: [] for vmid in owners.values()}
+    for pid, identity in sorted(after.items()):
+        vmid = owners.get(pid, owners.get(identity[0]))
+        if vmid is None:
+            continue
+        row = latest.get(pid) if before.get(pid) == identity else None
+        result[vmid].append({
+            "pid": pid,
+            "timestamp_us": row.timestamp if row is not None else None,
+            "sm_percent": row.sm if row is not None and row.sm <= 100 else None,
+        })
+    return result
 
 
 def account(owners, parents, compute, graphics):
@@ -60,18 +87,38 @@ def processes(query, device):
     return [(row.pid, row.used) for row in rows[:count.value]]
 
 
-def parent(pid):
+def identity(pid):
     # The comm field in /proc/PID/stat can contain spaces and parentheses.
     stat = Path(f"/proc/{pid}/stat").read_text()
-    return int(stat.rsplit(")", 1)[1].split()[1])
+    fields = stat.rsplit(")", 1)[1].split()
+    return int(fields[1]), int(fields[19])  # Parent PID and start ticks.
 
 
-def sample(lib, device, owners):
-    memory = Memory()
-    util = Utilization()
+def snapshot(lib, device):
     compute = processes(lib.nvmlDeviceGetComputeRunningProcesses_v3, device)
     graphics = processes(lib.nvmlDeviceGetGraphicsRunningProcesses_v3, device)
-    parents = {pid: parent(pid) for pid, _ in compute + graphics}
+    live = {pid: identity(pid) for pid in {p for p, _ in compute + graphics}}
+    return compute, graphics, live
+
+
+def sample(lib, device, owners, include_activity=False):
+    memory = Memory()
+    util = Utilization()
+    if include_activity:
+        _, _, before = snapshot(lib, device)
+        start = time.time_ns() // 1000
+        time.sleep(1.5)
+        rows = (Reading * 4096)()
+        count = c.c_uint(len(rows))
+        code = lib.nvmlDeviceGetProcessUtilization(
+            device, rows, c.byref(count), c.c_ulonglong(start))
+        if code == 6:  # NVML_ERROR_NOT_FOUND leaves the capacity unchanged.
+            count.value = 0
+        else:
+            check(code)
+        end = time.time_ns() // 1000
+    compute, graphics, live = snapshot(lib, device)
+    parents = {pid: info[0] for pid, info in live.items()}
     totals, other = account(owners, parents, compute, graphics)
     check(lib.nvmlDeviceGetMemoryInfo(device, c.byref(memory)))
     check(lib.nvmlDeviceGetUtilizationRates(device, c.byref(util)))
@@ -79,7 +126,7 @@ def sample(lib, device, owners):
         current = (pve_status.PRIVATE / f"runtime/{vmid}.pid").read_text()
         if int(current) != pid:
             raise RuntimeError(f"VM {vmid} changed during sampling")
-    return {
+    report = {
         "time": time.time(),
         "gpu_busy_percent": util.gpu,
         "total_bytes": memory.total,
@@ -90,9 +137,19 @@ def sample(lib, device, owners):
             for _, vmid, mib in pve_status.GUESTS
         ],
     }
+    if include_activity:
+        readings = activity(owners, before, live, rows[:count.value], start, end)
+        report["activity_window_us"] = [start, end]
+        for guest in report["guests"]:
+            guest["activity"] = readings[guest["vmid"]]
+    return report
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--activity", action="store_true",
+                        help="wait 1.5 seconds for fresh per-process GPU activity")
+    args = parser.parse_args()
     with contextlib.redirect_stdout(sys.stderr):
         owners = pve_status.verify("managed")
     lib = c.CDLL("libnvidia-ml.so.1")
@@ -104,7 +161,7 @@ def main():
             raise RuntimeError("Expected exactly one NVIDIA GPU on pve01")
         device = c.c_void_p()
         check(lib.nvmlDeviceGetHandleByIndex_v2(0, c.byref(device)))
-        result = sample(lib, device, owners)
+        result = sample(lib, device, owners, args.activity)
     finally:
         check(lib.nvmlShutdown())
     print(json.dumps(result))
