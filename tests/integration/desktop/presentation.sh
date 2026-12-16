@@ -1,0 +1,129 @@
+#!/bin/bash
+# ABOUTME: Measure Wayland buffer submissions around a GNOME screen capture.
+# ABOUTME: Compare Vulkan mailbox (1) and FIFO (2) without an encoder or network.
+set -euo pipefail
+[[ $EUID != 0 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || exit 2
+[[ $# == 1 || ( $# == 2 && $2 == --animate ) ]] || exit 2
+case ${1:-} in 1|2) mode=$1;; *) exit 2;; esac
+umask 077
+export XDG_RUNTIME_DIR
+XDG_RUNTIME_DIR=$(mktemp -d /var/tmp/gnome-check.XXXXXX)
+cd "$XDG_RUNTIME_DIR"; echo "$PWD"
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME WAYLAND_DISPLAY=c-gnome
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+export __EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES=/usr/share/egl/egl_external_platform.d/09_nvidia_wayland2.json:/usr/share/egl/egl_external_platform.d/15_nvidia_gbm.json
+
+unset cube anim p wp
+pipewire >pw.log 2>&1 &
+pw=$!
+cleanup() {
+    for pid in "${cube:-}" "${anim:-}" "${p:-}" "${wp:-}" "$pw"; do
+        if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+    tail -3 shell.log 2>/dev/null || true
+}
+trap cleanup EXIT
+for n in {1..50}; do test -S pipewire-0 && break; sleep .1; done
+test -S pipewire-0
+wireplumber >wire.log 2>&1 &
+wp=$!
+gnome-shell --no-x11 --sm-disable --wayland --headless --wayland-display="$WAYLAND_DISPLAY" --virtual-monitor=1280x720@60 >shell.log 2>&1 &
+p=$!
+
+sleep 7
+kill -0 "$p" "$pw" "$wp"
+ls -l "$WAYLAND_DISPLAY"
+grep -E 'Created gbm renderer for .*renderD' shell.log
+grep -q libEGL_nvidia "/proc/$p/maps"
+
+python3 - <<'ESC'
+import dbus
+bus=dbus.SessionBus()
+name='org.gnome.Mutter.RemoteDesktop'
+controller=dbus.Interface(bus.get_object(name,'/org/gnome/Mutter/RemoteDesktop'),name)
+session=dbus.Interface(bus.get_object(name,controller.CreateSession()),name+'.Session')
+session.Start()
+try:
+    session.NotifyKeyboardKeysym(0xff1b,True)
+    session.NotifyKeyboardKeysym(0xff1b,False)
+finally:
+    session.Stop()
+ESC
+sleep 1
+cat >capture.py <<'CODE'
+import dbus, gi, sys
+from dbus.mainloop.glib import DBusGMainLoop
+gi.require_version("Gst", "1.0")
+from gi.repository import GLib, Gst
+DBusGMainLoop(set_as_default=True)
+Gst.init(None)
+bus = dbus.SessionBus()
+name = 'org.gnome.Mutter.ScreenCast'
+def proxy(path):
+    return bus.get_object(name, path)
+root = dbus.Interface(proxy('/org/gnome/Mutter/ScreenCast'), name)
+session = dbus.Interface(proxy(root.CreateSession({})), name + '.Session')
+stream = dbus.Interface(proxy(session.RecordMonitor("", {})), name + '.Stream')
+loop = GLib.MainLoop()
+nodes = []
+def start(node):
+    nodes.append(int(node))
+    loop.quit()
+stream.connect_to_signal("PipeWireStreamAdded", start)
+session.Start()
+GLib.timeout_add_seconds(8, loop.quit)
+loop.run()
+if not nodes:
+    raise SystemExit("no PipeWire node")
+pipeline = Gst.parse_launch(
+    f"pipewiresrc path={nodes[0]} ! "
+    "videoconvert ! video/x-raw,format=NV12,width=1280,height=720 ! fdsink fd=1 sync=false"
+)
+try:
+    pipeline.set_state(Gst.State.PLAYING)
+    message = pipeline.get_bus().timed_pop_filtered(10 * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS)
+    if not message:
+        print("window ended", file=sys.stderr)
+    elif message.type == Gst.MessageType.ERROR:
+        raise SystemExit(str(message.parse_error()))
+finally:
+    pipeline.set_state(Gst.State.NULL)
+    session.Stop()
+
+CODE
+if [[ ${2:-} == --animate ]]; then
+    timeout -k 2 36 stdbuf -oL weston-presentation-shm -f >feedback 2>&1 &
+    anim=$!
+    sleep 1
+    kill -0 "$anim"
+fi
+WAYLAND_DEBUG=client timeout -k 2 45 vkcube --present_mode "$mode" --wsi wayland --width 800 --height 500 --suppress_popups >cube.log 2>&1 &
+cube=$!
+sleep 2
+kill -0 "$cube"
+grep -m1 'Selected GPU' cube.log
+sample() {
+    kill -0 "$cube"
+    printf '%s %s ' "$1" "$(date +%s.%N)"
+    grep -c 'wl_surface.*attach(wl_buffer' cube.log || test $? = 1
+}
+sample start
+for i in {1..6}; do sleep 1; sample before; done
+timeout -k 2 22 python3 capture.py | wc -c >bytes &
+capture=$!
+while kill -0 "$capture" 2>/dev/null; do sleep 1; sample during; done
+wait "$capture"
+bytes=$(cat bytes)
+echo "bytes $bytes"
+(( bytes > 0 && bytes % (1280*720*3/2) == 0 )) || exit 1
+for i in {1..6}; do sleep 1; sample after; done
+if [[ -n ${anim:-} ]]; then
+    kill -0 "$anim"
+    wc -l feedback
+    kill "$anim"
+    unset anim
+fi
+kill "$cube"
+wait "$cube" || true
+unset cube
+grep -m2 'CRITICAL' shell.log || true

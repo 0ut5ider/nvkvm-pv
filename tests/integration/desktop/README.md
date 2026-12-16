@@ -304,3 +304,24 @@ Run `python3 stream_report.py /path/to/evidence/phase-c/stream72` from
 this directory. It checks the recorded digests, frame counts, motion
 and concurrent CUDA interval for e2 and e3. It reads saved summaries
 and does not require running guests.
+
+### Isolate Vulkan frame stalls on a private desktop
+
+Run as a non-root guest user with access to the render node. Use a
+separate D-Bus session for each command. The probe starts headless
+GNOME, PipeWire and WirePlumber. It needs vkcube, Python D-Bus, the
+GStreamer Python bindings and the PipeWire GStreamer plugin.
+
+```sh
+dbus-run-session -- bash presentation.sh 2
+dbus-run-session -- bash presentation.sh 1
+dbus-run-session -- bash presentation.sh 2 --animate
+```
+
+Mode 2 uses FIFO and mode 1 uses mailbox. The last run also starts
+weston-presentation-shm to request repaints independently of vkcube.
+Compare the cumulative buffer attachment counts before, during and
+after capture. Divide the byte count by 1,382,400 for the number of
+720p NV12 frames in the ten-second capture window. Neither count proves
+that the cube moved. The script prints its private scratch directory.
+Allow space for the Wayland trace, especially in mailbox mode.
