@@ -1,0 +1,151 @@
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s ../../evidence/phase-c/events54/replay.py
+30 (False, True, 'c020462a', 'c020464f', 0, 0, False) (0.0006749999993189704, 0.9774250000009488, 10.000326000001223, 0.0013319999998202547, 9.021569000000454, 0.0005009999986214098) user 10.328353000000002
+51 (False, True, 'c020462a', 'c020464f', 0, 0, False) (0.0015530000000580912, 0.9725450000005367, 10.000448000000688, 0.0017589999988558702, 9.026144000001295, 0.0007619999996677507) user 10.430712000000003
+61 (False, True, 'c020462a', 'c020464f', 0, 0, False) (0.0005010000004403992, 0.9763309999998455, 10.000221000000238, 0.00340900000082911, 9.020480999999563, 0.0005839999994350364) user 10.377111
+101 (False, True, 'c020462a', 'c020464f', 0, 0, False) (0.0003059999999095453, 0.9866380000003119, 10.000334000000294, 0.0015050000001792796, 9.012190999999802, 0.0035749999988183845) user 13.267871
+167 (False, True, 'c020462a', 'c020464f', 0, 0, False) (0.0002299999996466795, 0.9914189999999508, 10.000316999999995, 0.0011740000009012874, 9.007723999999143, 0.0008290000005217735) user 10.188667999999993
+('pass', (True, True, 'c030462b', 'c020462a', 0, 0, True)) 162 [(0.000134, 0.004319), (2.8e-05, 0.000922), (0.000906, 0.005248), (0.000817, 0.005145), (2e-06, 3e-05), (0.000132, 0.003926)]
+('error20', (False, True, 'c020462a', 'c020464f', 0, 0, False)) 5 [(0.00023, 0.001553), (0.972545, 0.991419), (10.000221, 10.000448), (0.001174, 0.003409), (9.007724, 9.026144), (0.000501, 0.003575)]
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s ../../evidence/phase-c/retry94/replay.py
+two concurrent sessions 117 of 1984 samples
+9024 57 out of memory (10) 11.10278462000042
+9024 57 recovered 0.8443278419999842
+9024 verified frames 5760 min PSNR 45.39 median successful encode 0.8547292974999436 recovered 1
+9038 verified frames 5760 min PSNR 45.39 median successful encode 0.8227577210000163 recovered 0
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/idle116 ../../evidence/phase-c/native115/relay115b/software.md5 idle
+idle116 matched 2564 duration 42.03 max gap ms 34.29 peak decoder % 20 I/O pauses []
+PASS idle
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/soft116 ../../evidence/phase-c/native115/relay115b/software.md5 software
+soft116 matched 2564 duration 42.17 max gap ms 59.64 peak decoder % 0 I/O pauses []
+PASS software
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/ai116 ../../evidence/phase-c/native115/relay115b/software.md5 ai
+ai116 matched 2564 duration 42.02 max gap ms 43.04 peak decoder % 12 I/O pauses []
+ai116 complete prompts during receiver session 17
+PASS ai
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/enc116 ../../evidence/phase-c/native115/relay115b/software.md5 encode
+enc116 matched 2564 duration 42.07 max gap ms 32.87 peak decoder % 11 I/O pauses []
+PASS encode
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/mix116 ../../evidence/phase-c/native115/relay115b/software.md5 ai-encode
+mix116 matched 2564 duration 42.06 max gap ms 49.41 peak decoder % 11 I/O pauses []
+mix116 complete prompts during receiver session 17
+Traceback (most recent call last):
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/local_playback.py", line 78, in <module>
+    report(args.trial, args.reference, args.mode)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/local_playback.py", line 64, in report
+    check_encoder(read("encoder/progress"), start, end, desktop, media)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/local_playback.py", line 21, in check_encoder
+    require(b-advanced < 2, f"encoder stalled at frame {i}")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/comfy_mixed.py", line 12, in require
+    raise ValueError(reason)
+ValueError: encoder stalled at frame 1119
+exit 1
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/local_playback.py ../../evidence/phase-c/local116/mix116b ../../evidence/phase-c/native115/relay115b/software.md5 ai-encode
+mix116b matched 2564 duration 42.05 max gap ms 48.91 peak decoder % 14 I/O pauses []
+mix116b complete prompts during receiver session 16
+PASS ai-encode
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/warzone_stream.py ../../evidence/phase-c/game112/tcp112 ../../evidence/phase-c/game112/move112
+tcp112 frames 3459 keys 24
+longest gap between decoded frames ms 46.11
+game / decoded per second 106.09 85.34
+changed raw per second 13.74
+decode gap median/p95/max ms [11.17, 22.7, 46.11]
+menu median/p95/max ms [225.55, 271.3, 271.3] [141.0, 199.9, 271.3, 174.2, 268.8, 193.1, 230.3, 176.7, 234.9, 220.8, 241.5, 234.4]
+move112 frames 3402 keys 96
+longest gap between decoded frames ms 46.63
+game / decoded per second 105.75 84.54
+changed raw per second 53.85
+decode gap median/p95/max ms [11.29, 22.01, 38.39]
+menu median/p95/max ms [201.1, 259.8, 259.8] [102.8, 192.1, 255.2, 178.3, 246.0, 201.8, 251.6, 197.1, 259.8, 187.3, 235.8, 200.4]
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/warzone_stream.py --single-output --decoder h264 --ai-reference ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/trace114/soft114 ../../evidence/phase-c/trace114/soft114b
+soft114 complete prompts during receiver session 13
+receiver I/O pauses >=1s (duration, earliest and latest host start) []
+sender I/O pauses >=1s (duration, earliest and latest host start) []
+soft114 frames 2779 keys 24
+longest gap between decoded frames ms 213.03
+game / decoded per second 70.23 67.3
+decode gap median/p95/max ms [11.02, 49.55, 213.03]
+menu median/p95/max ms [290.1, 372.5, 372.5] [242.2, 261.0, 297.5, 251.2, 314.3, 306.0, 284.2, 257.9, 372.5, 218.3, 347.0, 296.0]
+window samples per second 30.57 gap median/p95/max ms [31.32, 48.75, 65.25]
+window changes per second 16.95 gap median/p95/max ms [43.65, 126.66, 269.39]
+visible menu median/p95/max ms [292.95, 415.0, 415.0] [233.0, 295.0, 327.8, 280.8, 290.9, 280.9, 274.2, 327.8, 415.0, 250.3, 309.5, 300.7]
+soft114b complete prompts during receiver session 13
+receiver I/O pauses >=1s (duration, earliest and latest host start) []
+sender I/O pauses >=1s (duration, earliest and latest host start) []
+soft114b frames 2716 keys 24
+longest gap between decoded frames ms 224.12
+game / decoded per second 70.86 67.59
+decode gap median/p95/max ms [11.23, 52.38, 165.48]
+menu median/p95/max ms [282.15, 355.6, 355.6] [196.5, 344.2, 343.5, 321.4, 340.1, 254.4, 293.4, 236.2, 259.0, 225.0, 355.6, 270.9]
+window samples per second 31.44 gap median/p95/max ms [30.88, 44.87, 58.87]
+window changes per second 17.24 gap median/p95/max ms [42.78, 135.83, 202.21]
+visible menu median/p95/max ms [288.35, 417.6, 417.6] [250.2, 279.5, 417.6, 385.1, 395.2, 248.2, 297.2, 245.6, 307.4, 214.1, 349.9, 240.4]
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/warzone_stream.py --single-output --decoder cuda --ai-reference ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/native115/cuda115 ../../evidence/phase-c/native115/relay115b
+cuda115 complete prompts during receiver session 13
+receiver I/O pauses >=1s (duration, earliest and latest host start) [(2.753, 1797431193.762, 1797431194.18)]
+sender I/O pauses >=1s (duration, earliest and latest host start) []
+cuda115 frames 2640 keys 24
+longest gap between decoded frames ms 203.61
+game / decoded per second 67.36 65.69
+decode gap median/p95/max ms [14.47, 31.6, 51.09]
+menu median/p95/max ms [305.4, 389.4, 389.4] [271.1, 275.4, 289.3, 389.4, 304.6, 251.7, 320.4, 350.4, 336.8, 314.2, 306.2, 280.6]
+window samples per second 31.49 gap median/p95/max ms [31.19, 43.13, 59.8]
+window changes per second 18.91 gap median/p95/max ms [40.52, 110.88, 193.58]
+visible menu median/p95/max ms [316.7, 501.1, 501.1] [501.1, 274.0, 339.7, 381.8, 306.5, 283.0, 306.0, 346.5, 367.1, 303.6, 311.1, 322.3]
+matched software prefix / missing live frames 2256 308
+failed receiver, using final trace sample for diagnostics
+relay115b complete prompts during receiver session 30
+receiver I/O pauses >=1s (duration, earliest and latest host start) [(39.058, 1797431554.588, 1797431555.007)]
+sender I/O pauses >=1s (duration, earliest and latest host start) []
+transport bytes / peak pending bytes / max receive gap ms (63070052, 6992096, 229.89)
+Traceback (most recent call last):
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/warzone_stream.py", line 248, in <module>
+    report(path, args.ai_reference, args.single_output, args.decoder)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/warzone_stream.py", line 155, in report
+    require(f"Statistics: {result[0]} bytes read, 0 seeks" in read("decode.log"),
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "missing or incorrect decoder byte count")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/outsider/Projects/kayfabe-pve01/upstream/b5-acceptance/tests/integration/desktop/comfy_mixed.py", line 12, in require
+    raise ValueError(reason)
+ValueError: missing or incorrect decoder byte count
+exit 1
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/comfy_mixed.py --peers idle ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/comfy104/idle106
+GL fps 53 frames 778 fps 59.95 slowest_percent_fps 47.27 p99_us 16994 max_us 28691
+sampled seconds 14.78 median graphics MHz 210.0
+CPU cores host/desktop/AI/media [0.17, 0.11, 0.0, 0.0] CPU pressure % 0.15
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/comfy_mixed.py --peers video ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/comfy104/video106
+GL fps 40 frames 778 fps 59.95 slowest_percent_fps 49.8 p99_us 17236 max_us 26221
+sampled seconds 14.78 median graphics MHz 1755.0
+CPU cores host/desktop/AI/media [0.29, 0.08, 0.0, 0.15] CPU pressure % 0.17
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/comfy_mixed.py --peers ai ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/comfy104/ai106
+ai106 matched seeds under load [110, 111, 112, 113, 114, 115]
+median seconds idle, loaded 1.71 1.745
+GL fps 32 frames 778 fps 59.96 slowest_percent_fps 50.78 p99_us 17189 max_us 24917
+sampled seconds 14.78 median graphics MHz 1935.0
+CPU cores host/desktop/AI/media [1.14, 0.09, 0.99, 0.0] CPU pressure % 0.13
+exit 0
+../../artifacts/pve-c/debian/usr/bin/python3.13 -B -s tests/integration/desktop/comfy_mixed.py --peers both ../../evidence/phase-c/comfy104/b104 ../../evidence/phase-c/comfy104/both106
+both106 matched seeds under load [109, 110, 111, 112, 113, 114]
+median seconds idle, loaded 1.705 1.835
+GL fps 32 frames 778 fps 59.89 slowest_percent_fps 47.36 p99_us 17222 max_us 29694
+sampled seconds 14.78 median graphics MHz 1950.0
+CPU cores host/desktop/AI/media [1.35, 0.1, 0.98, 0.16] CPU pressure % 0.19
+exit 0
+candidate/nvkvm-pve-pool_1.0-2_all.deb: OK
+candidate/pve-qemu-kvm_11.1.3-4+nvkvm2_amd64.deb: OK
+rollback/pve-qemu-kvm_11.1.3-4_amd64.deb: OK

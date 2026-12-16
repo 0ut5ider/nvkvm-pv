@@ -1,0 +1,459 @@
+c0e7105 test(desktop): isolate local playback and NVENC
+
+../../evidence/phase-c/native115/relay115b/desktop.log
+     8	encoder 57559 1797431516.7007926
+     9	pipe live 65536
+    10	cpu live start 1797431519.7678392 cpu  474397 0 205887 2653486 9308 0 13565 43633 0 0
+    11	cpu live end 1797431557.7849872 cpu  479223 0 208511 2653560 9309 0 13611 43647 0 0
+    12	stage live 1797431557.7867486 38.007 2437 2437 2422
+    13	video/x-raw, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)0/1, max-framerate=(fraction)120/1, format=(string)NV12
+    14	total live 2564
+    15	closed 57559 1797431558.0946636
+
+../../evidence/phase-c/native115/relay115b/live.sha256
+     1	76f9f725f69c477f86122cf06f49e638dde53d82237f748fb48444fbeceb53d1  live.ts
+
+../../evidence/phase-c/native115/relay115b/decode.log
+    24	[h264 @ 0x55e25f574e40] NVDEC capabilities:
+    25	[h264 @ 0x55e25f574e40] format supported: yes, max_mb_count: 65536
+    26	[h264 @ 0x55e25f574e40] min_width: 48, max_width: 4096
+    27	[h264 @ 0x55e25f574e40] min_height: 16, max_height: 4096
+    28	[h264 @ 0x55e25f574e40] Reinit context to 1920x1088, pix_fmt: cuda
+    29	[graph -1 input from stream 0:0 @ 0x7f5c9c0017c0] w:1920 h:1080 pixfmt:nv12 tb:1/90000 fr:120/1 sar:1/1 csp:unknown range:unknown
+    37	[graph -1 input from stream 0:0 @ 0x7f5ca400f600] w:1920 h:1080 pixfmt:nv12 tb:1/90000 fr:120/1 sar:1/1 csp:unknown range:unknown
+    38	[sdl2 outdev @ 0x55e2608461c0] The sdl output device is deprecated due to being fundamentally incompatible with libavformat API. For monitoring purposes in ffmpeg you can output to a file or use pipes and a video player.
+    52	Output #0, rawvideo, to 'pipe:1':
+    53	  Metadata:
+    54	    encoder         : Lavf61.7.103
+    55	  Stream #0:0: Video: rawvideo, 1 reference frame (Y800 / 0x30303859), gray(pc, progressive, left), 480x270 [SAR 1:1 DAR 16:9], q=2-31, 124416 kb/s, 120 fps, 120 tbn
+    56	      Metadata:
+    57	        encoder         : Lavc61.19.101 rawvideo
+    58	[out#0/rawvideo @ 0x55e25f5fcb80] Starting thread...
+
+../../evidence/phase-c/native115/relay115b/receiver.log
+     2	first 1797431517.9009979
+    30	transport 63070052 76f9f725f69c477f86122cf06f49e638dde53d82237f748fb48444fbeceb53d1
+    43	Exception in thread Thread-2 (feed):
+    44	Traceback (most recent call last):
+    45	  File "/usr/lib/python3.13/threading.py", line 1043, in _bootstrap_inner
+    46	    self.run()
+    47	    ~~~~~~~~^^
+    48	  File "/usr/lib/python3.13/threading.py", line 994, in run
+    49	    self._target(*self._args, **self._kwargs)
+    50	    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    51	  File "/var/tmp/view112.npANlX3h/viewer.py", line 88, in feed
+    52	    out.write(data)
+    53	    ~~~~~~~~~^^^^^^
+    54	BrokenPipeError: [Errno 32] Broken pipe
+    55	Traceback (most recent call last):
+    56	  File "/var/tmp/view112.npANlX3h/viewer.py", line 115, in <module>
+    57	    if n<1 or p.wait(timeout=6)!=0: raise RuntimeError("decoder failed")
+    58	                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    59	RuntimeError: decoder failed
+
+../../evidence/phase-c/native115/relay115b/socket.trace
+  3339	1797431553.9741585 56077956 56077768
+  3340	1797431553.996218 56143492 56077956
+  3341	1797431553.9964666 56209028 56077956
+  3342	1797431553.9966211 56274564 56077956
+  3814	1797431557.6178334 63070052 56077956
+
+../../evidence/phase-c/native115/relay115b/receiver.trace
+   144	1797431553.5399585 2246 56513140 291227058 0
+   145	1797431553.7931101 2256 57245372 292523658 0
+   146	1797431554.0451117 2256 57246688 292523658 0
+   147	1797431554.2954562 2256 57246688 292523658 0
+   302	1797431593.1027272 2256 57246688 292523658 0
+
+../../evidence/phase-c/native115/relay115b/frames
+  2255	2254 35.7884129999984 50.0125 37.0125 bed40981b6154be72a24953d571517d2
+  2256	2255 35.79864019800152 50.0125 37.0125 f1a94ac37af7bf5e036dc3232f83a830
+
+../../evidence/phase-c/native115/relay115b/viewer.py
+    43	url="pipe:0"
+    44	args=("ffmpeg -nostdin -v verbose -nostats -xerror -hide_banner -probesize 8192 -analyzeduration 1 -f mpegts -flags low_delay -hwaccel cuda -hwaccel_output_format nv12 -c:v h264 -i "+url+" -map 0:v -fps_mode passthrough -vf scale=480:270 -pix_fmt gray -flush_packets 1 -f rawvideo pipe:1 -map 0:v -fps_mode passthrough -c:v rawvideo -threads 1 -pix_fmt yuv420p -f sdl2 -window_title GPUViewer -window_size 1920x1080 -window_x 0 -window_y 0 -window_borderless 1 -window_enable_quit 0 GPUViewer").split()
+    70	        with open("socket.trace","x") as output:
+    71	            while True:
+    72	                data=conn.recv(65536)
+    73	                if not data: break
+    74	                received+=len(data)
+    75	                if received>128*1024*1024: raise ValueError("oversize")
+    76	                pending.put(data)
+    77	                digest.update(data)
+    78	                print(time.time(),received,written,flush=True,file=output)
+    79	            print("transport",received,digest.hexdigest(),flush=True)
+    82	def feed():
+    83	    global written
+    84	    with p.stdin as out:
+    85	        while True:
+    86	            data=pending.get()
+    87	            if data is None: break
+    88	            out.write(data)
+    89	            out.flush()
+    90	            written+=len(data)
+    91	with open("decode.log","x") as log,open("frames","x") as frames:
+    92	    with subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log) as p:
+    93	        try:
+    94	            threading.Thread(target=ingest,daemon=True).start()
+    95	            threading.Thread(target=feed,daemon=True).start()
+    96	            watchdog=threading.Timer(76,p.kill)
+    97	            watchdog.daemon=True
+    98	            watchdog.start()
+    99	            n=0
+   100	            trace(p.pid,"receiver",lambda: n)
+   101	            for n in range(6000):
+   102	                frame=p.stdout.read(480*270)
+   103	                now=time.monotonic()
+
+../../evidence/phase-c/native115/relay115/socket.trace
+   625	1797431406.121362 10133576 10133576
+
+../../evidence/phase-c/native115/relay115/decode.log
+    90	[in#0/mpegts @ 0x561d848212c0] Input file #0 (pipe:0):
+    91	[in#0/mpegts @ 0x561d848212c0]   Input stream #0:0 (video): 434 packets read (9847867 bytes); 434 frames decoded; 0 decode errors; 
+    92	[in#0/mpegts @ 0x561d848212c0]   Total: 434 packets (9847867 bytes) demuxed
+    93	[AVIOContext @ 0x561d84831f80] Statistics: 10133576 bytes read, 0 seeks
+
+../../evidence/phase-c/native115/relay115/frames
+   431	430 6.100609357999929 50.0875 37.1 2fc26105e2326f90d79d9a0ea67961d3
+   432	431 52.6678725640013 50.0875 37.1 2fc26105e2326f90d79d9a0ea67961d3
+   433	432 52.67566465799973 50.0875 37.1 2fc26105e2326f90d79d9a0ea67961d3
+   434	433 52.67599144700216 50.0875 37.1 2fc26105e2326f90d79d9a0ea67961d3
+
+../../evidence/phase-c/native115/cuda115b/frames
+   573	572 8.911190579001413 81.7625 56.75 1bd2bb17ea1142924c98dd0410409cc4
+   574	573 52.68658099499953 81.7625 56.75 2046d865840304db69a0f1a28f4a7db0
+
+../../evidence/phase-c/trace114/single114b/frames
+  1684	1683 25.569477781002206 81.7625 56.75 26a64a7c35841dab849a02dc50a32211
+  1685	1684 52.66307833999963 81.7625 56.75 2e8891ab69029d3c1ee6f4dc4f209f45
+
+../../evidence/phase-c/trace114/dual114/frames
+   564	563 8.87111537200326 81.6 56.75 42de041e7a470532dce22a1fbeffd7ed
+   565	564 63.94213964500159 81.6 56.75 f6152aa75e8bd982757cd0ae661e2ccf
+
+../../evidence/phase-c/trace114/head114/frames
+  1419	1418 16.962201171001652 81.7625 56.75 f563c0bcc2963c7249f441b8cf6a1cf2
+  1420	1419 71.39805186300146 81.7625 56.75 b1b943168a146e3a65a387f09a92ca67
+
+../../evidence/phase-c/trace114/head114/receiver
+    43	url="pipe:0"
+    44	args=("ffmpeg -nostdin -v warning -xerror -hide_banner -probesize 8192 -analyzeduration 1 -f mpegts -flags low_delay -c:v h264_cuvid -i "+url+" -map 0:v -fps_mode passthrough -vf scale=480:270 -pix_fmt gray -flush_packets 1 -f rawvideo pipe:1").split()
+    63	    with subprocess.Popen(args,stdin=conn,stdout=subprocess.PIPE,stderr=log) as p:
+    64	        try:
+    65	            n=0
+    66	            trace(p.pid,"receiver",lambda: n)
+    67	            for n in range(6000):
+    68	                frame=p.stdout.read(480*270)
+    69	                now=time.monotonic()
+
+../../evidence/phase-c/local116/mix116/run
+    13	echo '76f9f725f69c477f86122cf06f49e638dde53d82237f748fb48444fbeceb53d1  ../live.ts' |sha256sum -c -
+    34	url="../live.ts"
+    35	args=("ffmpeg -nostdin -v verbose -nostats -xerror -hide_banner -probesize 8192 -analyzeduration 1 -re -f mpegts -flags low_delay -hwaccel cuda -hwaccel_output_format nv12 -c:v h264 -i "+url+" -map 0:v -fps_mode passthrough -vf scale=480:270 -pix_fmt gray -flush_packets 1 -f rawvideo pipe:1 -map 0:v -fps_mode passthrough -c:v rawvideo -threads 1 -pix_fmt yuv420p -f sdl2 -window_title GPUViewer -window_size 1920x1080 -window_x 0 -window_y 0 -window_borderless 1 -window_enable_quit 0 GPUViewer").split()
+    86	nvidia-smi --query-gpu=timestamp,memory.used,utilization.decoder --format=csv -lms 500 >gpu.log 2>&1 &
+    87	watch=$!
+    88	trap 'kill "$watch" 2>/dev/null || true' EXIT
+    89	xvfb-run -e /dev/stderr -a -s "-screen 0 1920x1080x24 -nolisten tcp" python3 -u viewer.py
+
+../../evidence/phase-c/local116/mix116/result.log
+    10	first 1797432094.837514
+    20	last 1797432137.1273234 42.258168647000275 2564
+
+../../evidence/phase-c/local116/mix116/encoder/run
+     1	set -euC
+     2	trap 'echo $? >trial.done' EXIT
+     3	date +%s.%N
+     4	ffmpeg -v verbose -nostdin -nostats -xerror -re -stream_loop 1 -c:v h264 -i ../live.ts -map 0:v -c:v h264_nvenc -preset p4 -tune ll -bf 0 -delay 0 -g 15 -b:v 12M -frames:v 3600 -progress pipe:1 -f null - 2>encode.log | while read -r row; do if [[ $row == frame=* ]]; then echo "$(date +%s.%N) $row"; fi; done
+     5	date +%s.%N
+
+../../evidence/phase-c/local116/mix116/encoder/progress
+    36	1797432106.189883931 frame=1079
+    37	1797432106.690387966 frame=1109
+    38	1797432107.190433829 frame=1119
+    39	1797432107.690597440 frame=1119
+    40	1797432108.190441443 frame=1119
+   196	1797432186.212469564 frame=1119
+
+../../evidence/phase-c/local116/mix116/encoder/stall.log
+     1	1797432158.326290260
+     2	    TID COMMAND         WCHAN                                        ELAPSED     TIME
+     3	  57865 ffmpeg          futex_wait_queue                               01:09 00:00:00
+     4	  57867 av:h264:df0     futex_wait_queue                               01:09 00:00:02
+     5	  57868 av:h264:df1     futex_wait_queue                               01:09 00:00:00
+     6	  57869 av:h264:df2     futex_wait_queue                               01:09 00:00:00
+     7	  57870 enc0:0:h264_nve do_sys_poll                                    01:09 00:00:02
+     8	  57871 vf#0:0          futex_wait_queue                               01:09 00:00:00
+     9	  57872 dec0:0:h264     futex_wait_queue                               01:09 00:00:00
+    10	  57873 dmx0:mpegts     futex_wait_queue                               01:09 00:00:00
+    11	  57874 vf#0:0          futex_wait_queue                               01:09 00:00:00
+    12	  57875 vf#0:0          futex_wait_queue                               01:09 00:00:00
+    13	  57876 cuda00001c00008 do_sys_poll                                    01:09 00:00:00
+    14	  57879 vf#0:0          futex_wait_queue                               01:09 00:00:00
+    15	  57880 cuda-EvtHandlr  do_sys_poll                                    01:09 00:00:00
+    16	  57881 vf#0:0          do_sys_poll                                    01:09 00:00:00
+    17	  57882 vf#0:0          futex_wait_queue                               01:09 00:00:00
+    18	  57883 vf#0:0          futex_wait_queue                               01:09 00:00:00
+    19	  57884 mux0:null       futex_wait_queue                               01:09 00:00:00
+    20	rchar: 33944653
+    21	wchar: 30404
+    22	syscr: 1436
+    23	syscw: 252
+    24	read_bytes: 0
+    25	write_bytes: 4096
+    26	cancelled_write_bytes: 0
+    27	utilization.encoder [%], memory.used [MiB]
+    28	0 %, 272 MiB
+
+../../evidence/phase-c/local116/mix116/encoder/service.log
+     1	Result=timeout
+     2	ActiveState=failed
+     3	SubState=failed
+
+../../evidence/phase-c/local116/mix116/encoder/trial.done
+     1	0
+
+../../evidence/phase-c/local116/mix116/ai/client.log
+   112	begin 141 1797432161.9535768
+   113	end 141 1797432163.713358
+   114	141 trial_00038_.png 1.76 63.17 76bf9bd870762179be4b4ddcf2dddec3f2c7286a7342f8d2017799009d7e2642
+   115	PASS
+
+../../evidence/phase-c/local116/mix116b/encoder/run
+     1	set -euC
+     2	trap 'echo $? >trial.done' EXIT
+     3	date +%s.%N
+     4	timeout -k 2 79 ffmpeg -v verbose -nostdin -nostats -xerror -re -stream_loop 1 -c:v h264 -i ../live.ts -map 0:v -c:v h264_nvenc -preset p4 -tune ll -bf 0 -delay 0 -g 15 -b:v 12M -frames:v 3600 -progress pipe:1 -f null - 2>encode.log | while read -r row; do if [[ $row == frame=* ]]; then echo "$(date +%s.%N) $row"; fi; done
+     5	date +%s.%N
+
+../../evidence/phase-c/local116/mix116b/encoder/progress
+   118	1797432310.885412960 frame=3569
+   119	1797432311.385564078 frame=3599
+   120	1797432311.399818124 frame=3600
+   121	1797432311.634681382
+
+../../evidence/pve01/run8/dbg9030/9030.log
+ 92697	nvkvm: RM_MAP_MEMORY: h_client=0xc1d16cdc h_device=0x80000001 h_memory=0x8000003e offset=0x0 length=0x200 flags=0x1010000 fd=5589 -> pLinear=0xc0420000 status=0x0
+ 92698	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc038464e ret=0 nvstatus=0x0 fault=0x0
+ 92699	nvkvm: A100DBG MAP   hClient=0xc1d16cdc hDevice=0x80000001 hMemory=0x8000003e off=0x0 len=0x200 va=0xc0420000 nvstatus=0x0
+ 92700	nvkvm: WINMAP fd=156 dev_id=16 off=0x0 len=4096 gpa=0x60040b7000 qva=0x754b230b7000 req_prot=0x3
+ 92701	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc028465e ret=0 nvstatus=0x0 fault=0x0
+ 92702	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc020462a inner=0xc36f010a ret=0 nvstatus=0x0 fault=0x0
+ 92703	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc020462a inner=0xc36f0108 ret=0 nvstatus=0x0 fault=0x0
+ 92704	nvkvm: post-alloc SHARE hClient=0xc1d16cdc hClass=0x3e hObj=0x80000040 ret=-22 nvstatus=0x0 status=0x0
+ 92705	nvkvm: ioctl_on_isolate: isolate=72 handle=5576 cmd=0xc0384627 ret=0 nvstatus=0x0 fault=0x0
+ 92706	nvkvm: WINMAP fd=157 dev_id=0 off=0x0 len=4096 gpa=0x60040b8000 qva=0x754b230b8000 req_prot=0x3
+ 92707	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc0404657 ret=0 nvstatus=0x0 fault=0x0
+ 92708	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc020462a inner=0x20800406 ret=0 nvstatus=0x0 fault=0x0
+ 92709	nvkvm: ioctl_on_isolate: isolate=72 handle=5575 cmd=0xc020464f ret=0 nvstatus=0x0 fault=0x0
+ 92710	nvkvm: A100DBG UNMAP hClient=0xc1d16cdc hDevice=0x80000001 hMemory=0x8000003e va=0xc0420000 nvstatus=0x0
+ 92711	nvkvm: REAP_HANDLE handle=5589 gpa=0x60040b7000 len=4096
+../../evidence/phase-c/queue91m/raw.tgz!4.log
+   187	CHANNEL 15309 c1d57892 80000014 0
+   194	WORDS map 15309 c1d57892 80000014 80000016 0 0 1024 0
+   195	FIFO map 8542.220821510 15309 c1d57892 80000014 c0404657 0 0
+   197	WORDS next 15309 c1d57892 80000014 80000016 1 1 0 0
+   198	FIFO next 8542.220869286 15309 c1d57892 80000014 c030462b 2 2
+   258	CHANNEL 15309 c1d57892 8000004a 0
+   265	WORDS map 15309 c1d57892 8000004a 8000004c 0 0 1024 0
+   266	FIFO map 8542.256543671 15309 c1d57892 8000004a c0404657 0 0
+   268	WORDS next 15309 c1d57892 8000004a 8000004c 1 1 0 0
+   269	FIFO next 8542.256717903 15309 c1d57892 8000004a c030462b 2 2
+   388	[out#0/mpegts @ 0x55cf7f252780]   Output stream #0:0 (video): 1 frames encoded; 1 packets muxed (34998 bytes); 
+../../evidence/phase-c/queue91m/raw.tgz!5.log
+   187	CHANNEL 15328 c1d5789b 80000014 0
+   194	WORDS map 15328 c1d5789b 80000014 80000016 0 0 1024 0
+   195	FIFO map 8543.032287903 15328 c1d5789b 80000014 c0404657 0 0
+   197	WORDS next 15328 c1d5789b 80000014 80000016 1 1 0 0
+   198	FIFO next 8543.032499259 15328 c1d5789b 80000014 c030462b 2 2
+   258	CHANNEL 15328 c1d5789b 8000004a 0
+   265	WORDS map 15328 c1d5789b 8000004a 8000004c 0 0 1024 0
+   266	FIFO map 8543.068041760 15328 c1d5789b 8000004a c0404657 0 0
+   268	WORDS next 15328 c1d5789b 8000004a 8000004c 0 0 1024 0
+   269	FIFO next 8553.068332292 15328 c1d5789b 8000004a c020464f 2 0
+   291	[h264_nvenc @ 0x560e116a0f00] InitializeEncoder failed: out of memory (10): 
+../../evidence/phase-c/queue91m/raw.tgz!37.log
+   187	CHANNEL 15961 c1d57a1b 80000014 0
+   194	WORDS map 15961 c1d57a1b 80000014 80000016 0 0 1024 0
+   195	FIFO map 8584.410560428 15961 c1d57a1b 80000014 c0404657 0 0
+   197	WORDS next 15961 c1d57a1b 80000014 80000016 1 1 0 0
+   198	FIFO next 8584.410969174 15961 c1d57a1b 80000014 c030462b 2 2
+   258	CHANNEL 15961 c1d57a1b 8000004a 0
+   265	WORDS map 15961 c1d57a1b 8000004a 8000004c 0 0 1024 0
+   266	FIFO map 8584.433431426 15961 c1d57a1b 8000004a c0404657 0 0
+   268	WORDS next 15961 c1d57a1b 8000004a 8000004c 0 0 1024 0
+   269	FIFO next 8594.434335822 15961 c1d57a1b 8000004a c020464f 2 0
+   291	[h264_nvenc @ 0x555f02cf3f00] InitializeEncoder failed: out of memory (10): 
+
+../../evidence/phase-c/game112/a112/capture.py
+    53	            output = "-c:v copy -f null -" if mode=="pipe" else f"-c:v h264_nvenc -preset p4 -tune ll -bf 0 -delay 0 -g 15 -b:v 12M -f mpegts {mode}.ts"
+    54	            output = output.split(" -f mpegts")[0] + f" -f tee [f=mpegts:onfail=abort]{mode}.ts"
+    55	            if mode in ("net","live"):
+    56	                port = 45072 if mode=="live" else 45073
+    57	                output += f"|[f=mpegts:onfail=abort]udp://192.0.2.2:45095?pkt_size=1316"
+    58	            command = "ffmpeg -v error -nostdin -n -f rawvideo -pix_fmt nv12 -s:v 1920x1080 -r 60 -i pipe:0 -map 0:v " + output + " -map 0:v -vf crop=1920:640:0:220 -c:v rawvideo -threads 1 -f framecrc raw.crc"
+
+../../evidence/phase-c/game112/a112/decode.log
+     1	[mpegts @ 0x55fa189d5380] Stream #0: not enough frames to estimate rate; consider increasing probesize
+     2	[mpegts @ 0x55fa189d5380] Packet corrupt (stream = 0, dts = NOPTS).
+     3	    Last message repeated 1 times
+     4	[mpegts @ 0x55fa189d5380] Packet corrupt (stream = 0, dts = 990000).
+     5	[in#0/mpegts @ 0x55fa189d50c0] corrupt input packet in stream 0
+     6	[mpegts @ 0x55fa189d5380] Packet corrupt (stream = 0, dts = NOPTS).
+     7	    Last message repeated 4 times
+     8	[vost#0:0/rawvideo @ 0x55fa18ab9cc0] Error submitting a packet to the muxer: Broken pipe
+
+../../evidence/phase-c/game112/pan112/capture.py
+    53	            output = "-c:v copy -f null -" if mode=="pipe" else f"-c:v h264_nvenc -preset p4 -tune ll -bf 0 -delay 0 -g 15 -b:v 12M -f mpegts {mode}.ts"
+    54	            output = output.split(" -f mpegts")[0] + f" -f tee [f=mpegts:onfail=abort]{mode}.ts"
+    55	            if mode in ("net","live"):
+    56	                port = 45072 if mode=="live" else 45073
+    57	                output += f"|[f=mpegts:onfail=abort]udp://192.0.2.2:45095?pkt_size=1316"
+    58	            command = "ffmpeg -v error -nostdin -n -f rawvideo -pix_fmt nv12 -s:v 1920x1080 -r 60 -i pipe:0 -map 0:v " + output + " -map 0:v -vf crop=1920:640:0:220 -c:v rawvideo -threads 1 -f framecrc raw.crc"
+
+../../evidence/phase-c/game112/pan112/decode.log
+     1	[mpegts @ 0x55e02b294380] Stream #0: not enough frames to estimate rate; consider increasing probesize
+     2	[mpegts @ 0x55e02b294380] Packet corrupt (stream = 0, dts = NOPTS).
+     3	    Last message repeated 2 times
+     4	[vost#0:0/rawvideo @ 0x55e02b378cc0] Error submitting a packet to the muxer: Broken pipe
+     5	    Last message repeated 1 times
+     6	[out#0/rawvideo @ 0x55e02b3770c0] Error muxing a packet
+     7	[out#0/rawvideo @ 0x55e02b3770c0] Task finished with error code: -32 (Broken pipe)
+     8	[out#0/rawvideo @ 0x55e02b3770c0] Terminating thread with return code -32 (Broken pipe)
+
+../../evidence/phase-c/game112/a112/receiver
+    27	url="udp://192.0.2.2:45095?localaddr=192.0.2.2&sources=192.0.2.1&timeout=35000000"
+    28	args=("ffmpeg -nostdin -v warning -hide_banner -probesize 8192 -analyzeduration 1 -f mpegts -flags low_delay -c:v h264_cuvid -i "+url+" -fps_mode passthrough -vf scale=480:270 -pix_fmt gray -flush_packets 1 -f rawvideo pipe:1").split()
+    43	                print(n,now-start,brightness(frame,223,130),brightness(frame,322,16),hashlib.md5(frame).hexdigest(),file=frames)
+    44	                if now-start>37: break
+    45	            sender.join(1)
+    46	            print("last",time.time(),now-start,n,flush=True)
+    47	        finally:
+    48	            p.terminate()
+    49	            p.stdout.close()
+    50	            p.wait(timeout=6)
+
+../../evidence/phase-c/comfy104/split106/batch.log
+     1	idle106 2026-12-16T08:17:31-05:00
+     2	idle106 rc=0
+     3	video106 2026-12-16T08:17:58-05:00
+     4	video106 rc=0
+     5	ai106 2026-12-16T08:18:52-05:00
+     6	ai106 rc=0
+     7	both106 2026-12-16T08:19:52-05:00
+     8	both106 rc=0
+
+../../artifacts/pve-c/release66/SHA256SUMS
+     1	8504feb2b3d8702ca495cda37868428438c631f93eaf67d76304233107026af8  candidate/nvkvm-pve-pool_1.0-2_all.deb
+     2	699d4922dca9548f54227bfd02b22e2fad72b08590dac6586b728dcb670d153d  candidate/pve-qemu-kvm_11.1.3-4+nvkvm2_amd64.deb
+     3	27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2  rollback/pve-qemu-kvm_11.1.3-4_amd64.deb
+
+src/guest/nvkvm_main.c
+   699		list_for_each_entry(ctx, &nvkvm_evt_ctx_list, evt_node) {
+   700			if (ctx->handle_id == handle_id && ctx->session &&
+   701			    ctx->session->isolate_id == isolate_id) {
+   702				atomic_or((int)events, &ctx->poll_events);
+   703				/* #127: the host's one-shot arm fired; let the next
+   704				 * wait re-arm. */
+   705				atomic_set(&ctx->poll_armed, 0);
+   706				wake_up_interruptible(&ctx->poll_wq);
+   707			}
+  3366		poll_wait(filp, &ctx->poll_wq, wait);
+  3367		events = atomic_xchg(&ctx->poll_events, 0);
+  3376		if (!events && ctx->handle_id && ctx->session &&
+  3377		    ctx->session->isolate_id &&
+  3378		    atomic_cmpxchg(&ctx->poll_armed, 0, 1) == 0) {
+  3393			if (nvkvm_virtio_poll_arm(ctx->session->isolate_id,
+  3394						  ctx->handle_id, 1))
+  3395				atomic_set(&ctx->poll_armed, 0);
+  3396		}
+  3397		return events;
+
+src/guest/nvkvm_virtio.c
+   443	#define NVKVM_EVT_NBUFS 16
+   562				case NVKVM_EVT_TYPE_POLL:
+   563				default:
+   564					nvkvm_evt_deliver(le32_to_cpu(evt->isolate_id),
+   565							  le32_to_cpu(evt->handle_id),
+   566							  le32_to_cpu(evt->events));
+   567					break;
+   568				}
+   569			}
+   570			/* recycle the buffer back onto VQ_EVT */
+   571			if (nvkvm_evt_post_one(state, evt) < 0)
+   572				kfree(evt);
+
+src/stub/nvkvm_stub.c
+   761	#define NVKVM_POLL_MAX 256
+   767	static void poll_arm(uint32_t handle_id)
+   768	{
+   769		int fd = handle_lookup(handle_id);
+   770		if (fd < 0) return;
+   771		fs_mutex_lock(&poll_lock);
+   772		for (int i = 0; i < poll_n; i++)
+   773			if (poll_handles[i] == handle_id) { fs_mutex_unlock(&poll_lock); return; }
+   774		if (poll_n < NVKVM_POLL_MAX) {
+   775			poll_fds[poll_n]     = fd;
+   776			poll_handles[poll_n] = handle_id;
+   777			poll_n++;
+   778		}
+   779		fs_mutex_unlock(&poll_lock);
+   780	}
+  3267		case ISOLATE_CMD_POLL:
+  3268			/* #127: arm the host os-event fd; the reader loop ppoll()s it and
+  3269			 * sends ISOLATE_RESP_POLL_EVENT when it fires. */
+  3270			poll_arm(c->poll_cmd.handle_id);
+  3271			send_ok();
+  3272			return 0;
+  3877					if (h) {
+  3878						struct isolate_resp_poll_event ev;
+  3879						ev.type      = ISOLATE_RESP_POLL_EVENT;
+  3880						ev.handle_id = h;
+  3881						ev.revents   = (uint32_t)(unsigned short)pfds[i].revents;
+  3882						ev.reserved  = 0;
+  3883						locked_send(&ev, sizeof(ev));
+  3884						poll_disarm(h);   /* one-shot; guest re-arms on next poll() */
+  3885					}
+
+src/qemu/virtio_nvgpu.c
+   803	static void nvkvm_evt_push_bh(void *opaque)
+   804	{
+   805		struct nvkvm_evt_push *p = opaque;
+   806		VirtQueueElement *elem = virtqueue_pop(p->nv->vq_evt, sizeof(*elem));
+   807		if (elem) {
+   814			virtqueue_push(p->nv->vq_evt, elem,
+   815				       iov_from_buf(elem->in_sg, elem->in_num, 0,
+   816						    &msg, sizeof(msg)));
+   817			virtio_notify(VIRTIO_DEVICE(p->nv), p->nv->vq_evt);
+   818			g_free(elem);
+   819		} else {
+   820			/* No pre-posted evt buffer free right now.  The guest re-arms its
+   821			 * poll and the still-readable host fd re-fires, so this is
+   822			 * recoverable (one missed wake, not a lost completion). */
+   823			NVKVM_DBG("nvkvm: vq_evt full, dropped poll-event iso=%u h=%u\n",
+   824				  p->isolate_id, p->handle_id);
+   825		}
+  1366		nv->vq_evt = virtio_add_queue(vdev, 64,  NULL);
+
+src/qemu/nvkvm_isolate.c
+   542	#define NVKVM_ISO_SYNC_TIMEOUT_MS   30000u
+  2503		int rc = nvkvm_iso_slot_wait_or_die(iso, &iso->sync_lock,
+  2504						    &iso->sync_cond, &iso->sync_done,
+  2505						    NVKVM_ISO_SYNC_TIMEOUT_MS,
+  2506						    "sync command never answered");
+  2507		int result = rc ? rc : iso->sync_error;
+  3564		pthread_mutex_lock(&iso->lock);
+  3565		while (!pending.done)
+  3566			pthread_cond_wait(&pending.cond, &iso->lock);
+  3567		/* Remove from pending list. */
+  3773		return sync_send_recv(iso, &cmd, sizeof(cmd));
+
+src/qemu/nvkvm_isolate_handlers.c
+  4783			if (want_write && mprotect(qva, len, PROT_READ | PROT_WRITE) != 0) {
+  4784				NVKVM_DBG("nvkvm: WINMAP gpa=0x%llx len=%lu is "
+  4785					  "driver-readonly (%s) -- falling back to "
+  4786					  "anonymous window backing\n",
+  4787					  (unsigned long long)gpa, (unsigned long)len,
+  4788					  strerror(errno));
+  4789				nvkvm_window_restore_anon(qva, len);
+  4790			}

@@ -1,0 +1,78 @@
+# Run in upstream/b5-acceptance. The two failing archived trials should return 1.
+T=tests/integration/desktop
+E=../../evidence/phase-c
+set -u
+export PYTHONPATH="$PWD/../../artifacts/comfy104/deps104:$PWD/$T"
+PY=../../artifacts/pve-c/debian/usr/bin/python3.13
+run_replay() {
+    echo "$PY -B -s $*"
+    "$PY" -B -s "$@"
+    echo "exit $?"
+}
+run_replay "$E/events54/replay.py"
+run_replay "$E/retry94/replay.py"
+for spec in 'idle116 idle' 'soft116 software' 'ai116 ai' 'enc116 encode' 'mix116 ai-encode' 'mix116b ai-encode'; do
+    set -- $spec
+    run_replay "$T/local_playback.py" "$E/local116/$1" "$E/native115/relay115b/software.md5" "$2"
+done
+run_replay "$T/warzone_stream.py" "$E/game112/tcp112" "$E/game112/move112"
+run_replay "$T/warzone_stream.py" --single-output --decoder h264 --ai-reference "$E/comfy104/b104" "$E/trace114/soft114" "$E/trace114/soft114b"
+run_replay "$T/warzone_stream.py" --single-output --decoder cuda --ai-reference "$E/comfy104/b104" "$E/native115/cuda115" "$E/native115/relay115b"
+for peer in idle video ai both; do run_replay "$T/comfy_mixed.py" --peers "$peer" "$E/comfy104/b104" "$E/comfy104/${peer}106"; done
+(cd ../../artifacts/pve-c/release66 && sha256sum -c SHA256SUMS)
+
+# The next command prints measurements.txt. It reads the same evidence.
+$PY -s -B - <<'PY'
+from pathlib import Path
+import re, statistics as st, itertools, tarfile, collections
+from warzone_stream import pauses
+from comfy_mixed import clock_bounds
+from rdp_game_rejoin import classify, responses
+E=Path('../../evidence/phase-c')
+def lines(p): return p.read_text().splitlines()
+for p in sorted((E/'game112').glob('*/frames')):
+    recorded=[x.split()[-1] for x in lines(p.parent/'reference') if x.startswith('0,')]
+    mismatch=[i for i,x in enumerate(lines(p)) if x.split()[-1]!=recorded[i]]
+    print(p.parent.name,'frames / reference count / mismatch count / zero-based inclusive runs',len(lines(p)),len(recorded),len(mismatch),[(g[0],g[-1]) for g in ([x[1] for x in a] for _,a in itertools.groupby(enumerate(mismatch),lambda v:v[1]-v[0]))])
+for p in sorted(list((E/'trace114').glob('*/frames'))+list((E/'native115').glob('*/frames'))):
+    d=p.parent
+    frames=[float(x.split()[1]) for x in lines(p)]
+    gap,i=max((b-a,i) for i,(a,b) in enumerate(zip(frames,frames[1:])))
+    print(d.name,'receiver frames',len(frames),'largest gap s (frame lines, receiver s)',round(gap,3),i+1,i+2,round(frames[i],3),round(frames[i+1],3))
+    desk,ai,rx=clock_bounds(d)
+    for name,bounds in [('sender',desk),('receiver',rx)]:
+        data=lines(d/(name+'.trace'))
+        intervals=pauses(data)
+        print(' ',name,'last line',len(data),data[-1],'pauses (first/last line, duration, start host bounds)',[(next(i for i,v in enumerate(data,1) if float(v.split()[0])==a),next(i for i,v in enumerate(data,1) if float(v.split()[0])==b),round(b-a,3),round(a+bounds[0],3),round(a+bounds[1],3)) for a,b in intervals])
+    if (d/'screen.log').exists() and len(frames)>2500:
+        keys=[(float(x.split()[2]),int(round(float(x.split()[2])))) for x in lines(d/'receiver.log') if x.startswith('key ') and x.endswith(' 1')]
+        def delays(file,skip):
+            samples=[(t,f'key {t} {t} {schedule}') for t,schedule in keys]
+            for line in lines(d/file):
+                t,a,b=line.split()[skip:skip+3]
+                samples.append((float(t),f'frame {t} {t} {a} {b} {classify(float(a),float(b))}'))
+            return responses('\n'.join(row for _,row in sorted(samples)),[k[1] for k in keys])[0]
+        decode=delays('frames',1)
+        screen=delays('screen.log',0)
+        diffs=[round(s-f,1) for s,f in zip(screen,decode)]
+        print('  same-event screen minus pipe ms',diffs,'median',st.median(diffs))
+for folder in ['queue91d','queue91m']:
+    counts=collections.Counter()
+    with tarfile.open(E/folder/'raw.tgz') as tf:
+        for member in tf:
+            if not re.fullmatch(r'\d+\.log',member.name): continue
+            data=tf.extractfile(member).read().decode()
+            outcome='10' if 'out of memory (10)' in data else 'packet' if '1 packets muxed' in data else 'unknown'
+            fifo=[tuple(s.split()[-2:]) for s in data.splitlines() if s.startswith('FIFO next')]
+            words=[tuple(s.split()[-4:]) for s in data.splitlines() if s.startswith('WORDS next')]
+            counts[outcome,tuple(fifo),tuple(words)]+=1
+    print(folder,'outcome, FIFO next pairs, WORDS next (nonzero,changed,first,last), count',counts)
+p=E/'local116/mix116/encoder/progress'
+flat=[float(s.split()[0]) for s in lines(p) if s.endswith('frame=1119')]
+print('1119 sample count, span',len(flat),flat[-1]-flat[0])
+p=E/'native115/relay115b'
+for d in [p,E/'local116/idle116',E/'local116/mix116b']:
+    ts=[float(row.split()[1]) for row in lines(d/'frames')][:2256]
+    print(d.name,'time to probe index 2255, count gaps below 5 ms, max frames per rolling 100ms',ts[-1],sum(b-a<.005 for a,b in zip(ts,ts[1:])),max(sum(b<a+.1 for b in ts[i:i+100]) for i,a in enumerate(ts)))
+
+PY
