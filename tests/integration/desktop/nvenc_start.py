@@ -32,7 +32,8 @@ def threads(pid):
             name = (task / "comm").read_text().strip()
             stat = (task / "stat").read_text().rsplit(")", 1)[1].split()
             wait = (task / "wchan").read_text().strip()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
+            # A task can exit before open (ENOENT) or during read (ESRCH).
             continue
         # Fields 14 and 15 are user and system ticks. The suffix starts at 3.
         ticks = int(stat[11]) + int(stat[12])
