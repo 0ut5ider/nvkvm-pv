@@ -384,3 +384,16 @@ It measures decoder report gaps on the receiver's monotonic clock.
 These gaps exclude startup and the time after the last decoded frame.
 They include FFmpeg processing, hashing and pipe scheduling. They do
 not measure input latency or screen refresh.
+
+### Test Vulkan client shutdown
+
+Run `TEST_MUTTER_DIR=/absolute/path/to/build dbus-run-session -- bash presentation.sh 2 --exit-test`.
+Use a private directory as in the comparison above. This mode keeps
+one headless shell alive without starting a screen capture. Six clients
+exit after 90 frames and six receive SIGTERM during rendering. The
+script requires NVIDIA rendering, FIFO barriers, commit timestamps,
+the expected client exit status and a live shell. It fails if the
+shell logged a buffer damage assertion. The live column counts new
+assertions up to the last check before termination, or one second
+after launch for a finite run. The end column counts later assertions
+through the half-second observation period after exit.

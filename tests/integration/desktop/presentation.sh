@@ -3,7 +3,8 @@
 # ABOUTME: Compare Vulkan mailbox (1) and FIFO (2) without an encoder or network.
 set -euo pipefail
 [[ $EUID != 0 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || exit 2
-[[ $# == 1 || ( $# == 2 && $2 == --animate ) ]] || exit 2
+[[ $# == 1 || ( $# == 2 && $2 == --animate ) ||
+   ( $# == 2 && $2 == --exit-test && $1 == 2 && -z ${TEST_FIFO:-} ) ]] || exit 2
 case ${1:-} in 1|2) mode=$1;; *) exit 2;; esac
 source_dir=$(cd "$(dirname "$0")" && pwd)
 if [[ -n ${TEST_MUTTER_DIR:-} ]]; then
@@ -71,6 +72,46 @@ finally:
     session.Stop()
 ESC
 sleep 1
+if [[ ${2:-} == --exit-test ]]; then
+    count_damage_assertions() {
+        grep -c 'meta_wayland_buffer_process_damage: assertion' shell.log || test $? = 1
+    }
+    i=0
+    for kind in clean term term clean clean term term clean clean term term clean; do
+        i=$((i+1))
+        before=$(count_damage_assertions)
+        args=()
+        if [[ $kind == clean ]]; then args=(--c 90); fi
+        log=cube$i.log
+        WAYLAND_DEBUG=client timeout -k 2 9 vkcube --present_mode 2 --wsi wayland --width 800 --height 500 --suppress_popups "${args[@]}" >"$log" 2>&1 &
+        cube=$!
+        sleep 1
+        kill -0 "$cube"
+        live=$(count_damage_assertions)
+        if [[ $kind == term ]]; then
+            sleep .7
+            live=$(count_damage_assertions)
+            kill "$cube"
+        fi
+        rc=0
+        wait "$cube" || rc=$?
+        unset cube
+        sleep .5
+        kill -0 "$p"
+        after=$(count_damage_assertions)
+        grep -q 'Selected GPU.*NVIDIA' "$log"
+        n=$(grep -c 'wl_surface.*attach(wl_buffer' "$log")
+        printf 'trial %d %s rc %d buffers %d live %d end %d\n' "$i" "$kind" "$rc" "$n" "$((live-before))" "$((after-live))"
+        (( n >= 30 ))
+        grep -q 'wp_fifo.*set_barrier' "$log"
+        grep -q 'wp_commit_timer.*set_timestamp' "$log"
+        if [[ $kind == clean ]]; then (( rc == 0 && n >= 90 )); else (( rc == 143 )); fi
+    done
+    total=$(count_damage_assertions)
+    echo "total $total"
+    (( total == 0 ))
+    exit 0
+fi
 cat >capture.py <<'CODE'
 import dbus, gi, sys
 from dbus.mainloop.glib import DBusGMainLoop
