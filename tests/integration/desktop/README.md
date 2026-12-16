@@ -788,3 +788,26 @@ checksum on a stationary scene. Sample frequency limits the number
 of changes we can see. Use the menu transitions for response times.
 The sender and receiver scripts in each trial record the exact setup.
 They depend on private guest boot IDs and temporary paths.
+
+For trace114, both guests sample the FFmpeg process counters rchar
+and wchar from /proc/PID/io every 250 ms. Each trace row gives guest
+Unix time, frame counter, bytes read, bytes written and local recording
+size in bytes. The desktop counts GStreamer sink renders and the viewer
+counts grayscale frames. Process counters include other file operations.
+The replay reports intervals of at least a second with both byte counters
+unchanged. It rejects sampling gaps longer than a second. Compare the
+reported start bounds with allowance for one sampling interval.
+
+```sh
+python3 -B warzone_stream.py --ai-reference "$EVIDENCE/comfy104/b104" \
+  --single-output "$EVIDENCE/trace114/single114"
+```
+
+Use --single-output only when the encoder omits the raw framecrc output.
+The checker still compares each decoded probe with the local recording
+and checks the number of frames against the sender. It omits the raw
+change rate. The dual114 and single114b trials failed. Their traces and
+AI checks run before the checker rejects the video results.
+Use --single-output --decoder h264 for soft114 and soft114b.
+The head114 receiver ran past the AI batch after a stall. Expect
+"partial AI overlap" when replaying it with --single-output.

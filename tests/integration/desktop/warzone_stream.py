@@ -23,12 +23,15 @@ def sequence(pan):
 
 
 def verify_frames(raw, recorded, rows, total):
-    require(total > 0 and total == len(raw) == len(recorded), "missing sender data")
+    require(total > 0 and total == len(recorded), "missing sender data")
+    if raw is not None:
+        require(len(raw) == total, "missing sender checksums")
+        require(all(re.fullmatch(r"0x[a-f0-9]{8}", digest) for digest in raw),
+                "invalid raw checksum")
     require(len(rows) == total, "incomplete live stream")
     require(all(re.fullmatch(r"[a-f0-9]{32}", digest) for digest in recorded),
             "invalid reference hash")
     require([r[4] for r in rows] == recorded, "live frames differ from recording")
-    require(all(re.fullmatch(r"0x[a-f0-9]{8}", digest) for digest in raw), "invalid raw checksum")
 
 
 def screen_changes(rows, starts):
@@ -49,20 +52,46 @@ def screen_changes(rows, starts):
     return samples, ticks, changes
 
 
+def pauses(lines):
+    previous = None
+    result = []
+    for line in lines:
+        stamp, frames, read, written, size = line.split()
+        t, counts = float(stamp), (int(read), int(written))
+        if previous is not None:
+            require(0 < t-last <= 1, "missing trace sample")
+            require(all(a <= b for a, b in zip(previous, counts)), "byte counter reset")
+        if counts != previous:
+            if previous is not None and last-start >= 1:
+                result.append((start, last))
+            start = t
+        last, previous = t, counts
+    require(previous is not None, "empty trace")
+    if last-start >= 1:
+        result.append((start, last))
+    return result
+
+
 def check_overlap(root, reference, log):
-    _, ai, viewer = clock_bounds(root)
+    desktop, ai, viewer = clock_bounds(root)
     _, jobs = prompt_windows(root / "ai", prompts(reference, 12), 38)
     first, = re.findall(r"^first ([\d.]+)$", log, re.M)
     last, = re.findall(r"^last ([\d.]+) ", log, re.M)
-    left = float(first) + viewer[0]
-    right = float(last) + viewer[1]
-    require(jobs[0][0]+ai[1] < left < right < jobs[-1][1]+ai[0], "partial AI overlap")
-    count = sum(left < a+ai[0] and b+ai[1] < right for a, b in jobs)
+    first, last = float(first), float(last)
+    count = sum(first+viewer[1] < a+ai[0] and b+ai[1] < last+viewer[0] for a, b in jobs)
     require(count > 0, "no complete prompt during receiver session")
     print(root.name, "complete prompts during receiver session", count)
+    if 'trace(pid,"sender"' in (root / "desktop").read_text() or (root / "sender.trace").exists():
+        for role, bounds in (("receiver", viewer), ("sender", desktop)):
+            stops = pauses((root / (role + ".trace")).read_text().splitlines())
+            print(role, "I/O pauses >=1s (duration, earliest and latest host start)",
+                  [(round(b-a, 3), round(a+bounds[0], 3), round(a+bounds[1], 3))
+                   for a, b in stops])
+    require(jobs[0][0]+ai[1] < first+viewer[0] and last+viewer[1] < jobs[-1][1]+ai[0],
+            "partial AI overlap")
 
 
-def report(root, reference=None):
+def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
     def read(name):
         return (root / name).read_text()
 
@@ -73,7 +102,7 @@ def report(root, reference=None):
     log = read("desktop.log")
     game = read("cube.log")
     require(LIBRARY in log and "width=(int)1920, height=(int)1080" in log
-            and "h264_nvenc" in read("desktop") and "h264_cuvid" in read("receiver"),
+            and "h264_nvenc" in read("desktop") and f"-c:v {decoder} -i " in read("receiver"),
             "unexpected stream configuration")
     require(all(x in game for x in ("Picking device: NVIDIA GeForce RTX 3080",
             "Using VMA allocator vulkanApiVersion", "Drawable Size in Pixels (1920, 1080)",
@@ -102,7 +131,9 @@ def report(root, reference=None):
     def hashes(name):
         return [row.split(",")[-1].strip() for row in read(name).splitlines() if row.startswith("0,")]
 
-    raw, recorded = hashes("raw.crc"), hashes("reference")
+    require(("framecrc" in read("desktop")) != single_output, "unexpected checksum configuration")
+    raw = None if single_output else hashes("raw.crc")
+    recorded = hashes("reference")
     rows = [line.split() for line in read("frames").splitlines()]
     total = int(re.search(r"^total live (\d+)$", log, re.M)[1])
     verify_frames(raw, recorded, rows, total)
@@ -123,11 +154,13 @@ def report(root, reference=None):
         for i, t in enumerate(ticks):
             if start+BEGIN <= t < start+END:
                 decoded += 1
-                changed += raw[i] != raw[i-1]
+                if raw is not None:
+                    changed += raw[i] != raw[i-1]
     duration = 6*(END-BEGIN)
     print(root.name, "frames", total, "keys", len(delivered))
-    print("game / decoded / changed raw per second",
-          *(round(n/duration, 2) for n in (game_count, decoded, changed)))
+    print("game / decoded per second", round(game_count/duration, 2), round(decoded/duration, 2))
+    if raw is not None:
+        print("changed raw per second", round(changed/duration, 2))
     print("decode gap median/p95/max ms", stats(gaps))
     print("menu median/p95/max ms", stats(delays), delays)
     if "-f sdl2" in read("receiver"):
@@ -147,7 +180,10 @@ def report(root, reference=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ai-reference", type=Path)
+    parser.add_argument("--decoder", choices=("h264_cuvid", "h264"), default="h264_cuvid")
+    parser.add_argument("--single-output", action="store_true",
+                        help="Expect the sender to omit its framecrc output")
     parser.add_argument("trials", type=Path, nargs="+")
     args = parser.parse_args()
     for path in args.trials:
-        report(path, args.ai_reference)
+        report(path, args.ai_reference, args.single_output, args.decoder)

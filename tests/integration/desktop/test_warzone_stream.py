@@ -2,10 +2,18 @@
 # ABOUTME: Reject a missing tail or changed frame even when FFmpeg exited normally.
 import unittest
 
-from warzone_stream import screen_changes, sequence, verify_frames
+from warzone_stream import pauses, screen_changes, sequence, verify_frames
 
 
 class LiveStream(unittest.TestCase):
+    def test_trace_pauses(self):
+        rows = [f"{i/2} 0 {count} 8 0" for i, count in enumerate([1, 2, 2, 2, 3, 3, 3])]
+        self.assertEqual(pauses(rows), [(.5, 1.5), (2, 3)])
+        with self.assertRaisesRegex(ValueError, "missing trace"):
+            pauses(rows[:1] + rows[3:])
+        with self.assertRaisesRegex(ValueError, "reset"):
+            pauses(rows + ["3.5 0 2 8 0"])
+
     def test_screen_samples(self):
         rows = [(str(t), "58", "36", str(i)) for i, t in enumerate([.1, 2, 3, 37])]
         _, ticks, changes = screen_changes(rows, [1])
@@ -29,6 +37,11 @@ class LiveStream(unittest.TestCase):
         recorded = [c*32 for c in "abc"]
         rows = [[i, 0, 0, 0, digest] for i, digest in enumerate(recorded)]
         verify_frames(raw, recorded, rows, 3)
+        verify_frames(None, recorded, rows, 3)
+        with self.assertRaisesRegex(ValueError, "differ"):
+            verify_frames(None, recorded, rows[::-1], 3)
+        with self.assertRaisesRegex(ValueError, "sender"):
+            verify_frames(None, recorded[:-1], rows, 3)
         with self.assertRaisesRegex(ValueError, "incomplete"):
             verify_frames(raw, recorded, rows[:-1], 3)
         with self.assertRaisesRegex(ValueError, "differ"):
