@@ -2,9 +2,10 @@
 # ABOUTME: Build a trial Proxmox package from pinned local inputs in a disposable tree.
 # ABOUTME: Keep both Proxmox targets and apply its patches before the nvkvm series.
 set -euo pipefail
-[[ $# == 2 && $1 == --output && $2 =~ ^/work/trial[0-9]+$ ]]
+[[ $# == 4 && $1 == --output && $2 =~ ^/work/trial[0-9]+$ && $3 == --revision && $4 =~ ^nvkvm[0-9]+$ ]]
+revision=$4
 [[ $PWD == /work && ! -e $2 && ! -L $2 && -d inputs && -d nvkvm ]]
-if compgen -G '/work/pve-qemu-kvm*11.1.3-4+nvkvm2*' >/dev/null; then
+if compgen -G "/work/pve-qemu-kvm*11.1.3-4+$revision*" >/dev/null; then
     echo "Use a fresh work directory to preserve the previous package" >&2
     exit 1
 fi
@@ -44,7 +45,7 @@ meson.write_text("".join(line for line in meson.read_text().splitlines(True)
                          if "subdir('dtb')" not in line and not rx.search(line)))
 PY
 printf '%s\n' 'Proxmox pve-qemu cd343f6d593756a0b3d80663f0c8ac7ca7d4b8fe' 'QEMU 005c61c0ef6f6ae615283440b4bb7be51b2c6ddd' >debian/SOURCE
-sed -i '1s/11.1.3-4/11.1.3-4+nvkvm2/' debian/changelog
+sed -i "1s/11.1.3-4/11.1.3-4+$revision/" debian/changelog
 mkdir debian/patches/nvkvm
 for patch in ../nvkvm/patches/*.patch; do
     # Quilt parses a heading in the SDL patch as a file header.
