@@ -458,3 +458,11 @@ for series in enc84 enc85 enc86d enc86m; do
     python3 encoder_memory.py "$EVIDENCE/$series" || exit 1
 done
 ```
+
+Run `python3 encoder_wait.py "$EVIDENCE/events54" "$EVIDENCE/enc87d" "$EVIDENCE/enc87m"`
+to replay the driver calls for NVENC errors 10 and 20. Each row groups
+the FFmpeg outcome, mapping position in the saved trace, next command
+on the same thread and intervening commands on other threads. Times
+start at the mapping syscall return. The earlier archive contains a
+short window. The two full traces per workload comparison include
+two matching sites per start. Count starts once per site.
