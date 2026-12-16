@@ -742,3 +742,26 @@ The client polls a different grayscale region. Do not compare the
 hash values across machines or treat counts as packet delivery rates.
 The pan test requires six alternating arrow presses per window and
 checks motion independently of the two fixed menu brightness probes.
+
+### Live Warzone capture with hardware video coding
+
+Run `python3 -B warzone_stream.py "$EVIDENCE/game112/tcp112" "$EVIDENCE/game112/move112"`
+to replay the private GNOME trials. Each directory contains the
+desktop and receiver commands. Use fresh guest directories and the
+isolated network from stream72. The receiver must listen before the
+desktop opens the TCP stream. The control socket accepts only the
+fixed sequence numbers from the viewer guest on this private link.
+
+The game uses a 1920 by 1080 virtual monitor at 120 Hz. The sender
+feeds NV12 to H.264 NVENC and computes frame checksums over a 1920
+by 640 center band before encoding. The receiver uses CUVID low delay,
+then scales to 480 by 270 grayscale for the input probes and MD5.
+After the game stops, decode the saved live.ts with the same decoder
+and filter to a framemd5 file named reference. The checker requires
+one matching reference row per received frame, in order.
+
+Use elapsed receiver time for rates. FFmpeg labels the raw input
+60 fps even when the capture cadence differs. Align raw checksums
+by frame index with the validated stream. The play intervals start
+one second after each resume command and end 3.9 seconds after it.
+The last stage here is a decoded probe, with no window or display.
