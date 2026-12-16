@@ -353,3 +353,22 @@ barrier requests. Only the on run must record commit timestamps.
 The off arm above can suppress both requests, so it cannot isolate
 the effect of FIFO barriers. These checks target the NVIDIA guest
 with GNOME 48.7 and require both protocols in the default session.
+
+### Compare two Mutter builds with native timing
+
+Use an absolute path to a private directory containing only the test
+libmutter-16.so.0. Keep the guest's normal GNOME Shell and matching
+Clutter and Cogl libraries. Run this command in a disposable Debian 13
+desktop guest with FFmpeg installed.
+
+```sh
+TEST_MUTTER_DIR=/absolute/path/to/build dbus-run-session -- bash presentation.sh 2
+```
+
+The script sets the library path only for the private GNOME process
+and its children. It checks the mapped file, prints its SHA-256 and
+requires both FIFO barriers and commit timestamps in the client trace.
+The script rejects simultaneous TEST_FIFO and TEST_MUTTER_DIR settings.
+Compare the original build, the candidate twice and the original again.
+The command checks protocol use. Inspect frame counts and attachment
+gaps separately to decide whether the candidate improves motion.

@@ -6,6 +6,10 @@ set -euo pipefail
 [[ $# == 1 || ( $# == 2 && $2 == --animate ) ]] || exit 2
 case ${1:-} in 1|2) mode=$1;; *) exit 2;; esac
 source_dir=$(cd "$(dirname "$0")" && pwd)
+if [[ -n ${TEST_MUTTER_DIR:-} ]]; then
+    [[ -z ${TEST_FIFO:-} && $mode == 2 && $TEST_MUTTER_DIR == /* ]] || exit 2
+    library=$(realpath -e "$TEST_MUTTER_DIR/libmutter-16.so.0")
+fi
 case ${TEST_FIFO:-} in
     on|off|no-timing) [[ $mode == 2 ]] || exit 2;;
     '') ;;
@@ -34,7 +38,9 @@ test -S pipewire-0
 wireplumber >wire.log 2>&1 &
 wp=$!
 shell=(gnome-shell)
-if [[ -n ${TEST_FIFO:-} ]]; then
+if [[ -n ${TEST_MUTTER_DIR:-} ]]; then
+    shell=(env LD_LIBRARY_PATH="$TEST_MUTTER_DIR" gnome-shell)
+elif [[ -n ${TEST_FIFO:-} ]]; then
     gcc -Wall -Wextra -Werror -fPIC -shared "$source_dir/fifo_test.c" -o fifo.so -ldl -lwayland-server
     shell=(env LD_PRELOAD="$PWD/fifo.so" TEST_FIFO="$TEST_FIFO" gnome-shell)
 fi
@@ -46,6 +52,10 @@ kill -0 "$p" "$pw" "$wp"
 ls -l "$WAYLAND_DISPLAY"
 grep -E 'Created gbm renderer for .*renderD' shell.log
 grep -q libEGL_nvidia "/proc/$p/maps"
+if [[ -n ${TEST_MUTTER_DIR:-} ]]; then
+    awk -v path="$library" 'substr($0, length($0)-length(path)) == " " path { print; found=1; exit } END { exit !found }' "/proc/$p/maps"
+    sha256sum "$library"
+fi
 
 python3 - <<'ESC'
 import dbus
@@ -121,7 +131,7 @@ sample() {
 sample start
 for i in {1..6}; do sleep 1; sample before; done
 measure() {
-    if [[ -z ${TEST_FIFO:-} ]]; then
+    if [[ -z ${TEST_FIFO:-} && -z ${TEST_MUTTER_DIR:-} ]]; then
         wc -c >bytes
         return
     fi
@@ -145,15 +155,17 @@ if [[ -n ${anim:-} ]]; then
     kill "$anim"
     unset anim
 fi
-if [[ -n ${TEST_FIFO:-} ]]; then
-    grep -Fx "TEST_FIFO=$TEST_FIFO" shell.log
+if [[ -n ${TEST_FIFO:-} || -n ${TEST_MUTTER_DIR:-} ]]; then
+    if [[ -n ${TEST_FIFO:-} ]]; then
+        grep -Fx "TEST_FIFO=$TEST_FIFO" shell.log
+    fi
     advertised=$(grep -c 'global(.*"wp_fifo_manager_v1"' cube.log || test $? = 1)
     barriers=$(grep -c 'wp_fifo.*set_barrier' cube.log || test $? = 1)
     echo "advertised $advertised barriers $barriers"
     timing=$(grep -c 'global(.*"wp_commit_timing_manager_v1"' cube.log || test $? = 1)
     targets=$(grep -c 'wp_commit_timer_v1.*set_timestamp' cube.log || test $? = 1)
     echo "timing $timing targets $targets"
-    case $TEST_FIFO in
+    case ${TEST_FIFO:-on} in
         on) (( advertised > 0 && barriers > 0 && timing > 0 && targets > 0 ));;
         no-timing) (( advertised > 0 && barriers > 0 && timing == 0 && targets == 0 ));;
         off) (( advertised == 0 && barriers == 0 && targets == 0 ));;
