@@ -21,7 +21,28 @@ def status(calls, index, records):
     return candidates[0]
 
 
-def inspect(trace, log, corrected):
+def queue_positions(log, cpu, dma, returned, next_entry, cmd):
+    """Match both snapshots to the issuing thread and its USERD allocation."""
+    key = [dma[2], cpu[4], cpu[5]]
+    lines = log.splitlines()
+    for label, fields in (("CHANNEL", ["0"]), ("MAP", ["0"]), ("BOUND", ["4096", "0"])):
+        if lines.count(" ".join([label, *key, *fields])) != 1:
+            raise ValueError(f"missing or ambiguous {label} for USERD")
+    pair = [line.split() for line in lines if line.startswith("FIFO ")
+            and line.split()[3:6] == key]
+    if len(pair) != 2 or [r[1] for r in pair] != ["map", "next"]:
+        raise ValueError("missing queue snapshots")
+    before, after = pair
+    if before[6] != dma[3] or after[6] != cmd:
+        raise ValueError("queue samples disagree with driver commands")
+    if not returned - .000001 <= float(before[2]) <= float(after[2]) <= next_entry + .000001:
+        raise ValueError("samples outside same-thread driver gap")
+    put, get = map(int, before[7:])
+    end_put, end_get = map(int, after[7:])
+    return put, get, end_put, end_get
+
+
+def inspect(trace, log, corrected, *, queue=False):
     calls = driver_calls(trace)
     commands = [c[2] for c in calls]
     tag = "RM89 " if corrected else "RM88 "
@@ -57,11 +78,16 @@ def inspect(trace, log, corrected):
                 raise ValueError("unexpected unmap")
             if corrected and unmap[4:6] != cpu[4:6]:
                 raise ValueError("different CPU object")
-        yield i, cmd, wait
+        if queue:
+            counters = queue_positions(log, cpu, dma, calls[i-1][3], calls[i+len(other)][1], cmd)
+            yield i, cmd, counters, wait
+        else:
+            yield i, cmd, wait
 
 
 def replay(path):
-    corrected = path.name.startswith("rm89")
+    queue = path.name.startswith("queue90")
+    corrected = queue or path.name.startswith("rm89")
     groups = defaultdict(list)
     with tarfile.open(path / "raw.tgz") as archive:
         def read(name):
@@ -80,8 +106,8 @@ def replay(path):
             if row["result"] != "pass":
                 errors.append(row["result"])
             trace = gzip.decompress(read(f"{i}.trace.gz")).decode()
-            for position, cmd, wait in inspect(trace, log, corrected):
-                groups[row["result"], position, cmd].append(wait)
+            for *key, wait in inspect(trace, log, corrected, queue=queue):
+                groups[(row["result"], *key)].append(wait)
         if len(results) > 96 or not (len(results) == 96 or errors.count("error10") == 2 or len(errors) == 5):
             raise ValueError("incomplete series")
         if int(read("trial.done")) != int(bool(errors)):

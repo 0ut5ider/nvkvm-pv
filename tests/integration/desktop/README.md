@@ -472,3 +472,10 @@ The checker compares resource manager responses and kernel traces for
 both DMA mapping sites. Only rm89 includes validated allocation and
 CPU mapping records. A successful replay verifies the measurements.
 The underlying rm88d and rm89m encoder tests failed.
+
+Use `python3 -B encoder_status.py "$EVIDENCE"/queue90{d,m}` in Bash
+to replay the guest queue observations. The four counters show GPPut
+and GPGet after mapping, then GPPut and GPGet before the next ioctl
+on that thread. The checker verifies the channel binding and time
+window. It reports the observed values even when encoding failed.
+Run `python3 -B -m unittest test_encoder_status` for the matching tests.
