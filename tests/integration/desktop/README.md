@@ -297,3 +297,10 @@ Run the commands as root from the source directory.
    Confirm the expected source version, GPU, driver and assigned memory.
    Vulkan must list the NVIDIA device. The readback must report PASS.
    Discard the trial overlay to revert guest changes.
+
+### Check the captured GNOME stream results
+
+Run `python3 stream_report.py /path/to/evidence/phase-c/stream72` from
+this directory. It checks the recorded digests, frame counts, motion
+and concurrent CUDA interval for e2 and e3. It reads saved summaries
+and does not require running guests.
