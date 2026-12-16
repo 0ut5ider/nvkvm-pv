@@ -75,6 +75,21 @@ system settings. They keep captures and logs on disk.
   counts samples with at least 100 pixels changing by eight or more
   grayscale levels below the top 80 rows. Multiple frames between
   samples can count as one change. Partial updates can count separately.
+* For Warzone 2100, use the same private connection with a dedicated
+  1920 by 1080 Xvfb screen and a focused FreeRDP window of that size.
+  Start the server with `bash /path/to/rdp-motion.sh --warzone /path/to/extracted-game`.
+  Keep warzone.sh beside the server script. Run `python3 rdp_game.py`
+  on the client with xdotool and Pillow. It sends Escape to the focused
+  window and records 47 seconds of grayscale samples (allow 400 MiB).
+  Use a fresh client directory. Create the guest launch marker when
+  the client reports ready and start both peer jobs as above.
+  Run `python3 rdp_game_report.py` from that client directory.
+  Verify the peer timestamps span all six middle keys and responses.
+  The report times the first of three consecutive samples matching
+  both the menu and the pause banner. It reports the startup key
+  separately. The patches depend on the CAM_1A starting view in
+  Debian 4.5.5deb-1 at default scale. Keep the camera still.
+  A timing includes key injection and screen capture on the client.
 * Build the native OpenGL control with libegl-dev and libgl-dev using
   `cc -O2 -Wall -Wextra -Werror gl_pixels.c -o gl_pixels -lEGL -lGL`.
   Run `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json ./gl_pixels`
