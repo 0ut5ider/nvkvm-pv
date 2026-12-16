@@ -499,3 +499,14 @@ jobs. Do not sum their counts. The host span starts at the end of the
 first active sample and ends at the start of the last active sample.
 The guest wait uses its own monotonic clock. Zero FPS samples alone
 cannot identify a failed start.
+
+Run `python3 -B stream_join.py "$EVIDENCE/join95/a95"` and repeat
+with b95. The receiver launches a new CUVID process for each interval
+on the private UDP link. Each row gives the receiver index, the first
+and last matching source frames (zero-based, inclusive), and elapsed
+milliseconds from launching the receiver to the first decoded hash.
+Exclude index zero from reconnect times because that listener starts
+before GNOME. The checker requires one continuous source match per
+interval and a gap between them. It also checks Qwen answers and
+identifies jobs within the overall receiver span including downtime.
+The launch scripts and logs are in the corresponding trial directory.

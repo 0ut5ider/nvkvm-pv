@@ -25,13 +25,17 @@ def check(trial):
     times = [int(line.split()[1]) / 1e9 for line in read("times").splitlines()]
     start = max(float(end) - seconds, times[0]) + 1
     stop = min(float(end), times[-1]) - 1
-    peer = read("peer.log")
+    complete = check_answers(read("peer.log"), 8, start, stop)
+    print(f"8 correct answers, jobs {complete} inside both windows, {int(captured)/seconds:.2f} buffers/s")
+
+
+def check_answers(peer, count, start, stop):
     jobs = re.split(r"^start (\d+) ([\d.]+)\n", peer, flags=re.M)
-    if len(jobs) != 25 or not peer.rstrip().endswith("3072 MiB"):
+    if len(jobs) != 1 + 3 * count or not peer.rstrip().endswith("3072 MiB"):
         raise ValueError("missing generation jobs or GPU memory")
     expected = ", ".join(map(str, range(1, 501)))
     complete = []
-    for i in range(8):
+    for i in range(count):
         index, begin, body = jobs[1+3*i:4+3*i]
         text, stats = body.split("\nend ")
         number, finish = stats.splitlines()[0].split()
@@ -45,7 +49,7 @@ def check(trial):
             complete.append(index)
     if not complete:
         raise ValueError("no complete generation during streaming")
-    print(f"8 correct answers, jobs {complete} inside both windows, {int(captured)/seconds:.2f} buffers/s")
+    return complete
 
 
 if __name__ == "__main__":
