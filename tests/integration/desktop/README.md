@@ -446,3 +446,15 @@ The checker requires eight complete answers and at least one entire
 inference job during both capture and decoding. It compares the ordered
 frame hashes from software decoding on the sender and CUVID on the
 receiver. Identical pictures can recur in the rotating cube scene.
+
+Replay the guest memory samples from the workspace with the following
+command in this directory. Set EVIDENCE to the absolute phase-c evidence
+directory. The checker uses local FFmpeg to decode each output and
+reports failed starts separately. A successful replay only confirms
+the recorded outcomes. The enc86d workload itself failed on start 46.
+
+```sh
+for series in enc84 enc85 enc86d enc86m; do
+    python3 encoder_memory.py "$EVIDENCE/$series" || exit 1
+done
+```
