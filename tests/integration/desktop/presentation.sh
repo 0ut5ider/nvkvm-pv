@@ -5,6 +5,12 @@ set -euo pipefail
 [[ $EUID != 0 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || exit 2
 [[ $# == 1 || ( $# == 2 && $2 == --animate ) ]] || exit 2
 case ${1:-} in 1|2) mode=$1;; *) exit 2;; esac
+source_dir=$(cd "$(dirname "$0")" && pwd)
+case ${TEST_FIFO:-} in
+    on|off) [[ $mode == 2 ]] || exit 2;;
+    '') ;;
+    *) exit 2;;
+esac
 umask 077
 export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(mktemp -d /var/tmp/gnome-check.XXXXXX)
@@ -27,7 +33,12 @@ for n in {1..50}; do test -S pipewire-0 && break; sleep .1; done
 test -S pipewire-0
 wireplumber >wire.log 2>&1 &
 wp=$!
-gnome-shell --no-x11 --sm-disable --wayland --headless --wayland-display="$WAYLAND_DISPLAY" --virtual-monitor=1280x720@60 >shell.log 2>&1 &
+shell=(gnome-shell)
+if [[ -n ${TEST_FIFO:-} ]]; then
+    gcc -Wall -Wextra -Werror -fPIC -shared "$source_dir/fifo_test.c" -o fifo.so -ldl -lwayland-server
+    shell=(env LD_PRELOAD="$PWD/fifo.so" TEST_FIFO="$TEST_FIFO" gnome-shell)
+fi
+"${shell[@]}" --no-x11 --sm-disable --wayland --headless --wayland-display="$WAYLAND_DISPLAY" --virtual-monitor=1280x720@60 >shell.log 2>&1 &
 p=$!
 
 sleep 7
@@ -109,7 +120,18 @@ sample() {
 }
 sample start
 for i in {1..6}; do sleep 1; sample before; done
-timeout -k 2 22 python3 capture.py | wc -c >bytes &
+measure() {
+    if [[ -z ${TEST_FIFO:-} ]]; then
+        wc -c >bytes
+        return
+    fi
+    ffmpeg -xerror -v error -nostdin -f rawvideo -s 1280x720 -pix_fmt nv12 -i - \
+        -vf crop=800:480 -f framemd5 frames
+    count=$(grep -c '^0,' frames)
+    echo "$((count * 1280 * 720 * 3 / 2))" >bytes
+    echo "frames $count distinct $(grep '^0,' frames | cut -d, -f6 | sort -u | wc -l)"
+}
+timeout -k 2 22 python3 capture.py | measure &
 capture=$!
 while kill -0 "$capture" 2>/dev/null; do sleep 1; sample during; done
 wait "$capture"
@@ -122,6 +144,17 @@ if [[ -n ${anim:-} ]]; then
     wc -l feedback
     kill "$anim"
     unset anim
+fi
+if [[ -n ${TEST_FIFO:-} ]]; then
+    grep -Fx "TEST_FIFO=$TEST_FIFO" shell.log
+    advertised=$(grep -c 'global(.*"wp_fifo_manager_v1"' cube.log || test $? = 1)
+    barriers=$(grep -c 'wp_fifo.*set_barrier' cube.log || test $? = 1)
+    echo "advertised $advertised barriers $barriers"
+    if [[ $TEST_FIFO == on ]]; then
+        (( advertised > 0 && barriers > 0 ))
+    else
+        (( advertised == 0 && barriers == 0 ))
+    fi
 fi
 kill "$cube"
 wait "$cube" || true

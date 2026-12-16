@@ -325,3 +325,24 @@ after capture. Divide the byte count by 1,382,400 for the number of
 720p NV12 frames in the ten-second capture window. Neither count proves
 that the cube moved. The script prints its private scratch directory.
 Allow space for the Wayland trace, especially in mailbox mode.
+
+### Compare native and fallback FIFO presentation
+
+Use only a disposable guest and the private GNOME session above.
+Install GCC, libwayland-dev and FFmpeg. Run the same Vulkan FIFO mode
+with and without the compositor advertising wp_fifo_manager_v1.
+
+```sh
+for arm in off on on off; do
+    TEST_FIFO="$arm" dbus-run-session -- bash presentation.sh 2 || break
+done
+```
+
+Both arms load the same test library in the headless compositor.
+The off arm withdraws the FIFO global before clients connect. The
+script checks the registry and barrier counts in the client trace.
+It hashes the central 800 by 480 pixels of each captured image. For
+these runs the byte count is derived from complete frame records.
+Other desktop changes can affect the hashes. Use the submission
+samples as a separate check. Do not load this fixture in a login
+session or install it system-wide.
