@@ -55,7 +55,7 @@ else {
 HTML
 chromium --user-data-dir="$PWD/profile" --no-first-run --disable-background-networking \
   --ozone-platform=x11 --use-gl=angle --use-angle=vulkan --enable-features=Vulkan \
-  --disable-vulkan-surface --disable-software-rasterizer \
+  --disable-software-rasterizer \
   --disable-sync --enable-logging=stderr \
   --window-size=1280,860 --app="file://$PWD/check.html" >browser.log 2>&1 &
 browser=$!

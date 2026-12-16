@@ -71,7 +71,9 @@ system settings. They keep captures and logs on disk.
 * Run `dbus-run-session -- bash chromium.sh` only in a disconnected
   disposable guest with the GNOME dependencies, Chromium, procps,
   XWayland and mesa-utils. This diagnostic uses a fresh profile and
-  a local WebGL 2 page. It checks 30 readbacks, two screen colors and
+  a local WebGL 2 page with Vulkan presentation enabled. Check that the
+  modeset node is available before launching the VM. The test checks
+  30 readbacks, two screen colors and
   the GPU process seccomp mode. Mode 2 alone cannot certify a sandbox.
   Chromium 156 currently fails this check on 9024. Keep this configuration
   out of general browsing.
