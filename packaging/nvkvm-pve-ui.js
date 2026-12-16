@@ -1,11 +1,11 @@
-// ABOUTME: Adds a "GPU (nvkvm)" panel to each Proxmox VM that edits its nvkvm GPU budget.
-// ABOUTME: The panel rewrites only the nvkvm devices in the VM's args line; Proxmox applies it at next start.
+// ABOUTME: Adds "GPU (nvkvm)" panels to the Proxmox web UI: per VM (GPU on/off, budget, display) and per node (pool).
+// ABOUTME: The VM panel rewrites only the nvkvm devices in the args line; Proxmox applies it at the next VM start.
 'use strict';
 
 const NvkvmArgs = (function () {
     // These match the pool helper in /usr/libexec/nvkvm-pve-pool.py.
-    const BUDGET_MIB = 9216;
     const POOL = '/run/nvkvm/gpu0.pool';
+    const MAX_POOL_MIB = 1048576;
     const HOOKSCRIPT = 'trial:snippets/nvkvm-pve-pool.py';
     const GPU_DEVICE = 'virtio-nvgpu-pci-non-transitional';
     const DISPLAY_DEVICE = 'nvkvm-gpu,addr=7';
@@ -31,10 +31,10 @@ const NvkvmArgs = (function () {
         return found;
     }
 
-    function parseMib(value) {
+    function parseMib(value, limit) {
         const text = String(value);
-        if (!/^[1-9][0-9]{0,3}$/.test(text) || Number(text) > BUDGET_MIB) {
-            throw new Error(`GPU memory must be a whole number of MiB from 1 to ${BUDGET_MIB}.`);
+        if (!/^[1-9][0-9]{0,6}$/.test(text) || Number(text) > limit) {
+            throw new Error(`GPU memory must be a whole number of MiB from 1 to ${limit}.`);
         }
         return Number(text);
     }
@@ -65,37 +65,52 @@ const NvkvmArgs = (function () {
         if (pools.length !== 1 || pools[0] !== `vram-pool=${POOL}` || sizes.length !== 1) {
             throw new Error(`The GPU must have one vram-mib and vram-pool=${POOL}. Edit it with qm set.`);
         }
-        return { enabled: true, mib: parseMib(sizes[0].slice('vram-mib='.length)), display: displays.length === 1 };
+        return {
+            enabled: true,
+            mib: parseMib(sizes[0].slice('vram-mib='.length), MAX_POOL_MIB),
+            display: displays.length === 1,
+        };
     }
 
-    // Returns the args line with the nvkvm devices set to the wanted state. Other words keep their order.
-    function write(args, wanted) {
-        const current = read(args);
-        let words = tokens(args);
-        if (!wanted.enabled) {
-            const drop = new Set();
-            for (const i of [...deviceIndexes(words, GPU_DEVICE), ...deviceIndexes(words, 'nvkvm-gpu')]) {
+    function dropDevices(words, prefixes) {
+        const drop = new Set();
+        for (const prefix of prefixes) {
+            for (const i of deviceIndexes(words, prefix)) {
                 drop.add(i);
                 drop.add(i + 1);
             }
-            return words.filter((_, i) => !drop.has(i)).join(' ');
         }
-        const mib = parseMib(wanted.mib);
+        return words.filter((_, i) => !drop.has(i));
+    }
+
+    // Returns the args line with the nvkvm devices in the wanted state { enabled, mib, display }.
+    // The budget may not exceed the pool. Other words keep their order.
+    function write(args, wanted, poolMib) {
+        const current = read(args);
+        let words = tokens(args);
+        if (!wanted.enabled) {
+            return dropDevices(words, [GPU_DEVICE, 'nvkvm-gpu']).join(' ');
+        }
+        const mib = parseMib(wanted.mib, poolMib);
         if (current.enabled) {
             const at = deviceIndexes(words, GPU_DEVICE)[0] + 1;
             words[at] = words[at].split(',').map((f) => (f.startsWith('vram-mib=') ? `vram-mib=${mib}` : f)).join(',');
-            return words.join(' ');
+        } else {
+            words = words.concat(['-device', `${GPU_DEVICE},id=nvkvm0,vram-mib=${mib},vram-pool=${POOL}`]);
         }
-        words = words.concat(['-device', `${GPU_DEVICE},id=nvkvm0,vram-mib=${mib},vram-pool=${POOL}`,
-            '-device', DISPLAY_DEVICE]);
+        if (wanted.display && !current.display) {
+            words = words.concat(['-device', DISPLAY_DEVICE]);
+        } else if (!wanted.display && current.display) {
+            words = dropDevices(words, ['nvkvm-gpu']);
+        }
         return words.join(' ');
     }
 
     // Returns the API parameters that move a VM config to the wanted GPU state.
-    function configChange(config, wanted) {
+    function configChange(config, wanted, poolMib) {
         const params = {};
         const remove = [];
-        const args = write(config.args, wanted);
+        const args = write(config.args, wanted, poolMib);
         if (args !== (config.args || '').trim()) {
             if (args === '') {
                 remove.push('args');
@@ -116,31 +131,26 @@ const NvkvmArgs = (function () {
         return params;
     }
 
-    // Adds up GPU budgets for the other VMs on the node. Each entry is { vmid, running, args }.
-    function poolUse(vms, ownVmid) {
-        const use = { configured: 0, running: 0, unreadable: [] };
+    // Adds up GPU budgets configured for VMs other than ownVmid. Each entry is { vmid, args }.
+    function configured(vms, ownVmid) {
+        const use = { mib: 0, unreadable: [] };
         for (const vm of vms) {
             if (String(vm.vmid) === String(ownVmid)) {
                 continue;
             }
-            let gpu;
             try {
-                gpu = read(vm.args);
+                const gpu = read(vm.args);
+                if (gpu.enabled) {
+                    use.mib += gpu.mib;
+                }
             } catch (error) {
                 use.unreadable.push(vm.vmid);
-                continue;
-            }
-            if (gpu.enabled) {
-                use.configured += gpu.mib;
-                if (vm.running) {
-                    use.running += gpu.mib;
-                }
             }
         }
         return use;
     }
 
-    return { BUDGET_MIB, POOL, HOOKSCRIPT, read, write, configChange, poolUse };
+    return { POOL, HOOKSCRIPT, read, write, configChange, configured };
 })();
 
 if (typeof module !== 'undefined') {
@@ -148,12 +158,36 @@ if (typeof module !== 'undefined') {
 }
 
 if (typeof Ext !== 'undefined') {
+    const NvkvmLoad = {
+        // Returns the node's pool status from the nvkvm API.
+        status: async (nodename) => (await Proxmox.Async.api2({ url: `/nodes/${nodename}/nvkvm` })).result.data,
+
+        // Returns { vmid, name, running, args } for every VM on the node. A running VM reports the
+        // args it was started with, a stopped VM the args it will start with.
+        vms: async function (nodename) {
+            const list = (await Proxmox.Async.api2({ url: `/nodes/${nodename}/qemu` })).result.data;
+            const vms = [];
+            for (const vm of list) {
+                const running = vm.status === 'running';
+                const config = (await Proxmox.Async.api2({
+                    url: `/nodes/${nodename}/qemu/${vm.vmid}/config`,
+                    params: running ? { current: 1 } : {},
+                })).result.data;
+                vms.push({ vmid: vm.vmid, name: vm.name, running, args: config.args, onboot: !!config.onboot });
+            }
+            return vms;
+        },
+
+        message: (response) => response.htmlStatus || Ext.htmlEncode(String(response.message || response)),
+    };
+
     Ext.define('PVE.qemu.NvkvmGpu', {
         extend: 'Ext.form.Panel',
         alias: 'widget.pveNvkvmGpu',
 
         bodyPadding: 10,
         scrollable: true,
+        defaults: { labelWidth: 160 },
 
         initComponent: function () {
             const me = this;
@@ -168,46 +202,47 @@ if (typeof Ext !== 'undefined') {
                 me.setLoading(true);
                 try {
                     const config = (await Proxmox.Async.api2({ url: `${baseUrl}/config` })).result.data;
-                    const list = (await Proxmox.Async.api2({ url: `/nodes/${nodename}/qemu` })).result.data;
-                    const others = [];
-                    for (const vm of list) {
-                        if (String(vm.vmid) === String(vmid)) {
-                            continue;
-                        }
-                        const running = vm.status === 'running';
-                        const other = (await Proxmox.Async.api2({
-                            url: `/nodes/${nodename}/qemu/${vm.vmid}/config`,
-                            params: running ? { current: 1 } : {},
-                        })).result.data;
-                        others.push({ vmid: vm.vmid, running, args: other.args });
-                    }
-                    const use = NvkvmArgs.poolUse(others, vmid);
+                    const pool = await NvkvmLoad.status(nodename);
+                    const vms = await NvkvmLoad.vms(nodename);
+                    const others = NvkvmArgs.configured(vms, vmid);
+                    const running = vms.some((vm) => String(vm.vmid) === String(vmid) && vm.running);
                     let gpu;
                     let problem = '';
                     try {
                         gpu = NvkvmArgs.read(config.args);
                     } catch (error) {
-                        problem = error.message;
+                        problem = Ext.htmlEncode(error.message);
                         gpu = { enabled: false, mib: null, display: false };
                     }
-                    loaded = { config, gpu, use, problem };
+                    if (pool.pool_error) {
+                        problem = problem || Ext.htmlEncode(pool.pool_error);
+                    }
+                    loaded = { config, gpu, pool, problem };
                     me.down('#enabled').setValue(gpu.enabled);
+                    me.down('#mib').setMaxValue(pool.pool_mib || 1);
                     me.down('#mib').setValue(gpu.mib || 1024);
                     me.down('#mib').setDisabled(!gpu.enabled);
-                    me.down('#pool').setValue(Ext.String.format(
-                        gettext('{0} MiB pool. Other VMs: {1} MiB configured, {2} MiB held by running VMs.'),
-                        NvkvmArgs.BUDGET_MIB, use.configured, use.running));
+                    me.down('#display').setValue(gpu.enabled ? gpu.display : true);
+                    me.down('#display').setDisabled(!gpu.enabled);
+                    me.down('#pool').setValue(pool.pool_error ? Ext.htmlEncode(pool.pool_error) : Ext.String.format(
+                        gettext('{0} MiB pool, {1} MiB free now. Running VMs hold {2} MiB. '
+                            + 'Other GPU VMs are configured for {3} MiB in total.'),
+                        pool.pool_mib, pool.free_mib, pool.held_mib, others.mib));
                     let note = problem || (gpu.enabled
                         ? Ext.String.format(gettext('GPU on, {0} MiB.'), gpu.mib)
                         : gettext('GPU off.'));
-                    if (use.unreadable.length) {
-                        note += ' ' + Ext.String.format(gettext('Not counted, args not readable: {0}.'),
-                            use.unreadable.join(', '));
+                    if (!problem && gpu.enabled && !running && gpu.mib > pool.free_mib) {
+                        note += ' ' + Ext.String.format(gettext('This VM will not start until {0} MiB are free.'),
+                            gpu.mib);
+                    }
+                    if (others.unreadable.length) {
+                        note += ' ' + Ext.String.format(gettext('Not counted, args not readable: VM {0}.'),
+                            others.unreadable.join(', '));
                     }
                     setStatus(note);
                     me.down('#save').setDisabled(!!problem);
                 } catch (response) {
-                    setStatus(response.htmlStatus || String(response.message || response));
+                    setStatus(NvkvmLoad.message(response));
                     me.down('#save').setDisabled(true);
                 } finally {
                     me.setLoading(false);
@@ -221,10 +256,11 @@ if (typeof Ext !== 'undefined') {
                 const wanted = {
                     enabled: me.down('#enabled').getValue(),
                     mib: me.down('#mib').getValue(),
+                    display: me.down('#display').getValue(),
                 };
                 let params;
                 try {
-                    params = NvkvmArgs.configChange(loaded.config, wanted);
+                    params = NvkvmArgs.configChange(loaded.config, wanted, loaded.pool.pool_mib);
                 } catch (error) {
                     Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(error.message));
                     return;
@@ -233,66 +269,61 @@ if (typeof Ext !== 'undefined') {
                     setStatus(gettext('No change.'));
                     return;
                 }
-                if (wanted.enabled && loaded.use.configured + Number(wanted.mib) > NvkvmArgs.BUDGET_MIB) {
-                    const ok = await new Promise((resolve) => Ext.Msg.confirm(gettext('Pool overbooked'),
-                        Ext.String.format(gettext('All GPU VMs together would ask for {0} MiB of a {1} MiB pool. '
-                            + 'A VM that does not fit will fail to start. Save anyway?'),
-                        loaded.use.configured + Number(wanted.mib), NvkvmArgs.BUDGET_MIB),
-                        (answer) => resolve(answer === 'yes')));
-                    if (!ok) {
-                        return;
-                    }
-                }
                 params.digest = loaded.config.digest;
                 me.setLoading(true);
+                let saved = false;
                 try {
                     await Proxmox.Async.api2({ url: `${baseUrl}/config`, method: 'PUT', params });
+                    saved = true;
                 } catch (response) {
-                    Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+                    Ext.Msg.alert(gettext('Error'), NvkvmLoad.message(response));
                 } finally {
                     me.setLoading(false);
                 }
                 await load();
-                setStatus(me.down('#status').getValue() + ' '
-                    + gettext('Saved. The change takes effect when the VM next starts.'));
+                if (saved) {
+                    setStatus(me.down('#status').getValue() + ' '
+                        + gettext('Saved. The change takes effect when the VM next starts.'));
+                }
             };
 
             me.items = [
-                {
-                    xtype: 'displayfield',
-                    itemId: 'status',
-                    fieldLabel: gettext('Status'),
-                    labelWidth: 140,
-                },
-                {
-                    xtype: 'displayfield',
-                    itemId: 'pool',
-                    fieldLabel: gettext('GPU pool'),
-                    labelWidth: 140,
-                },
+                { xtype: 'displayfield', itemId: 'status', fieldLabel: gettext('Status') },
+                { xtype: 'displayfield', itemId: 'pool', fieldLabel: gettext('GPU pool') },
                 {
                     xtype: 'proxmoxcheckbox',
                     itemId: 'enabled',
                     fieldLabel: gettext('Share host GPU'),
-                    labelWidth: 140,
                     listeners: {
-                        change: (field, value) => me.down('#mib').setDisabled(!value),
+                        change: function (field, value) {
+                            me.down('#mib').setDisabled(!value);
+                            me.down('#display').setDisabled(!value);
+                        },
                     },
                 },
                 {
                     xtype: 'proxmoxintegerfield',
                     itemId: 'mib',
                     fieldLabel: gettext('GPU memory (MiB)'),
-                    labelWidth: 140,
                     minValue: 1,
-                    maxValue: NvkvmArgs.BUDGET_MIB,
                     step: 256,
                     allowBlank: false,
                 },
                 {
+                    xtype: 'proxmoxcheckbox',
+                    itemId: 'display',
+                    fieldLabel: gettext('Display device'),
+                    boxLabel: gettext('Needed for a desktop; compute-only VMs can leave it off.'),
+                },
+                {
                     xtype: 'displayfield',
-                    labelWidth: 140,
-                    value: gettext('Changes apply at the next VM start. Root only, because Proxmox restricts the args line to root@pam.'),
+                    value: gettext('Changes apply at the next VM start. A VM whose GPU memory does not fit in '
+                        + 'the free pool does not start. Root only: Proxmox restricts the args line to root@pam.'),
+                },
+                {
+                    xtype: 'displayfield',
+                    value: gettext('Not tested with the GPU on, and expected to break it: live migration, '
+                        + 'snapshots that include RAM, and hibernation.'),
                 },
             ];
             me.tbar = [
@@ -304,19 +335,159 @@ if (typeof Ext !== 'undefined') {
         },
     });
 
-    // Adds the panel after Options in each VM's config menu.
+    Ext.define('PVE.node.NvkvmGpu', {
+        extend: 'Ext.panel.Panel',
+        alias: 'widget.pveNodeNvkvmGpu',
+
+        bodyPadding: 10,
+        scrollable: true,
+
+        initComponent: function () {
+            const me = this;
+            const nodename = me.pveSelNode.data.node;
+            let loaded = null;
+
+            const store = Ext.create('Ext.data.Store', {
+                fields: ['vmid', 'name', 'running', 'mib', 'display', 'onboot'],
+                sorters: 'vmid',
+            });
+
+            const load = async function () {
+                me.setLoading(true);
+                try {
+                    const pool = await NvkvmLoad.status(nodename);
+                    const vms = await NvkvmLoad.vms(nodename);
+                    loaded = pool;
+                    const rows = [];
+                    for (const vm of vms) {
+                        let gpu;
+                        try {
+                            gpu = NvkvmArgs.read(vm.args);
+                        } catch (error) {
+                            rows.push({ ...vm, mib: null, display: gettext('args not readable') });
+                            continue;
+                        }
+                        if (gpu.enabled) {
+                            rows.push({ ...vm, mib: gpu.mib, display: gpu.display ? gettext('Yes') : gettext('No') });
+                        }
+                    }
+                    store.setData(rows);
+                    const configured = rows.reduce((sum, row) => sum + (row.mib || 0), 0);
+                    const atBoot = rows.reduce((sum, row) => sum + (row.onboot ? row.mib || 0 : 0), 0);
+                    const set = (id, value) => me.down(id).setValue(value);
+                    set('#gpu', pool.gpu_error ? Ext.htmlEncode(pool.gpu_error) : Ext.String.format(
+                        '{0}, driver {1}, {2} MiB, {3} MiB in use on the card{4}',
+                        Ext.htmlEncode(pool.gpu), Ext.htmlEncode(pool.driver), pool.total_mib, pool.used_mib,
+                        pool.gpus > 1 ? gettext('. Only GPU 0 is shared.') : ''));
+                    set('#pool', pool.pool_error ? Ext.htmlEncode(pool.pool_error) : Ext.String.format(
+                        gettext('{0} MiB pool, {1} MiB free. Running VMs hold {2} MiB.'),
+                        pool.pool_mib, pool.free_mib, pool.held_mib));
+                    let booked = Ext.String.format(gettext('{0} MiB configured in total, {1} MiB for VMs that start at boot.'),
+                        configured, atBoot);
+                    if (pool.pool_mib && atBoot > pool.pool_mib) {
+                        booked += ' ' + gettext('Not all VMs that start at boot fit; the last to start will fail.');
+                    }
+                    set('#booked', booked);
+                    me.down('#reserve').setValue(pool.host_reserve_mib);
+                    let next = '';
+                    if (pool.next_pool_mib && pool.next_pool_mib !== pool.pool_mib) {
+                        next = Ext.String.format(gettext('The pool becomes {0} MiB at the next host boot.'),
+                            pool.next_pool_mib);
+                    }
+                    set('#next', next);
+                } catch (response) {
+                    me.down('#pool').setValue(NvkvmLoad.message(response));
+                } finally {
+                    me.setLoading(false);
+                }
+            };
+
+            const saveReserve = async function () {
+                const reserve = me.down('#reserve').getValue();
+                if (!loaded || reserve === null) {
+                    return;
+                }
+                me.setLoading(true);
+                try {
+                    await Proxmox.Async.api2({
+                        url: `/nodes/${nodename}/nvkvm`,
+                        method: 'PUT',
+                        params: { 'host-reserve-mib': reserve },
+                    });
+                } catch (response) {
+                    Ext.Msg.alert(gettext('Error'), NvkvmLoad.message(response));
+                } finally {
+                    me.setLoading(false);
+                }
+                await load();
+            };
+
+            me.tbar = [{ text: gettext('Reload'), handler: () => load() }];
+            me.items = [
+                {
+                    xtype: 'container',
+                    defaults: { labelWidth: 160 },
+                    items: [
+                        { xtype: 'displayfield', itemId: 'gpu', fieldLabel: gettext('GPU') },
+                        { xtype: 'displayfield', itemId: 'pool', fieldLabel: gettext('Guest pool') },
+                        { xtype: 'displayfield', itemId: 'booked', fieldLabel: gettext('Booked') },
+                        {
+                            xtype: 'fieldcontainer',
+                            fieldLabel: gettext('Host reserve (MiB)'),
+                            layout: 'hbox',
+                            items: [
+                                { xtype: 'proxmoxintegerfield', itemId: 'reserve', minValue: 0, step: 256, width: 120 },
+                                { xtype: 'button', text: gettext('Save'), margin: '0 0 0 8', handler: () => saveReserve() },
+                            ],
+                        },
+                        { xtype: 'displayfield', itemId: 'next', value: '' },
+                    ],
+                },
+                {
+                    xtype: 'grid',
+                    title: gettext('GPU VMs'),
+                    store: store,
+                    columns: [
+                        { text: 'ID', dataIndex: 'vmid', width: 90 },
+                        { text: gettext('Name'), dataIndex: 'name', flex: 1, renderer: Ext.htmlEncode },
+                        { text: gettext('GPU memory (MiB)'), dataIndex: 'mib', width: 150 },
+                        { text: gettext('Display'), dataIndex: 'display', width: 130 },
+                        {
+                            text: gettext('Running'),
+                            dataIndex: 'running',
+                            width: 90,
+                            renderer: Proxmox.Utils.format_boolean,
+                        },
+                        {
+                            text: gettext('Start at boot'),
+                            dataIndex: 'onboot',
+                            width: 110,
+                            renderer: Proxmox.Utils.format_boolean,
+                        },
+                    ],
+                },
+            ];
+            me.callParent();
+            me.on('afterrender', () => load(), me, { single: true });
+        },
+    });
+
+    // Adds the panels to the VM and node config menus.
     Ext.define(null, {
         override: 'PVE.panel.Config',
         initComponent: function () {
             const me = this;
-            if (me.isXType('PVE.qemu.Config') && !me.pveSelNode.data.template && Array.isArray(me.items)) {
-                const options = me.items.findIndex((item) => item && item.itemId === 'options');
-                me.items.splice(options < 0 ? me.items.length : options + 1, 0, {
-                    title: gettext('GPU (nvkvm)'),
-                    itemId: 'nvkvm-gpu',
-                    iconCls: 'fa fa-microchip',
-                    xtype: 'pveNvkvmGpu',
-                });
+            const add = function (after, item) {
+                const at = me.items.findIndex((entry) => entry && entry.itemId === after);
+                me.items.splice(at < 0 ? me.items.length : at + 1, 0, item);
+            };
+            if (Array.isArray(me.items) && me.isXType('PVE.qemu.Config') && !me.pveSelNode.data.template) {
+                add('options', { title: gettext('GPU (nvkvm)'), itemId: 'nvkvm-gpu', iconCls: 'fa fa-microchip',
+                    xtype: 'pveNvkvmGpu' });
+            }
+            if (Array.isArray(me.items) && me.isXType('PVE.node.Config')) {
+                add('notes', { title: gettext('GPU (nvkvm)'), itemId: 'nvkvm-gpu', iconCls: 'fa fa-microchip',
+                    xtype: 'pveNodeNvkvmGpu' });
             }
             me.callParent(arguments);
         },

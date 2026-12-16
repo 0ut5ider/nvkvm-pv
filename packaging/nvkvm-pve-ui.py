@@ -1,40 +1,52 @@
 #!/usr/bin/python3
-# ABOUTME: Add or remove the nvkvm GPU panel script in the Proxmox web UI page template.
-# ABOUTME: The package trigger runs it again after every pve-manager upgrade replaces the template.
+# ABOUTME: Add or remove the nvkvm lines in two pve-manager files: the web UI page template and the node API.
+# ABOUTME: The package trigger runs it again after every pve-manager upgrade replaces those files.
 import os
 from pathlib import Path
 import sys
 import tempfile
 
 TEMPLATE = Path("/usr/share/pve-manager/index.html.tpl")
-ANCHOR = 'src="/pve2/js/pvemanagerlib.js'
-MARKER = "<!-- nvkvm-pve-ui -->"
+NODES = Path("/usr/share/perl5/PVE/API2/Nodes.pm")
+MARKER = "nvkvm-pve-ui"
 
 
-def script_line(version):
-    return (f'    <script type="text/javascript" src="/pve2/js/nvkvm-pve-ui.js?ver={version}">'
-            f"</script> {MARKER}\n")
-
-
-def without_panel(text):
+def without_lines(text):
     return "".join(line for line in text.splitlines(keepends=True) if MARKER not in line)
 
 
-def with_panel(text, version):
-    lines = without_panel(text).splitlines(keepends=True)
-    anchors = [i for i, line in enumerate(lines) if ANCHOR in line]
+def insert_after(text, anchor, closing, line, name):
+    """Inserts line after the first line that starts with closing, at or after the one anchor line."""
+    lines = without_lines(text).splitlines(keepends=True)
+    anchors = [i for i, current in enumerate(lines) if anchor in current]
     if len(anchors) != 1:
-        raise SystemExit(f"Expected one pvemanagerlib.js script in the template, found {len(anchors)}. "
-                         "The GPU panel is not installed.")
-    lines.insert(anchors[0] + 1, script_line(version))
-    return "".join(lines)
+        raise SystemExit(f"Expected one {anchor!r} in {name}, found {len(anchors)}. "
+                         "The nvkvm GPU panel is not installed.")
+    for i in range(anchors[0], min(anchors[0] + 4, len(lines))):
+        if lines[i].lstrip().startswith(closing):
+            lines.insert(i + 1, line)
+            return "".join(lines)
+    raise SystemExit(f"Expected {closing!r} after {anchor!r} in {name}. The nvkvm GPU panel is not installed.")
+
+
+def with_panel(text, version):
+    line = (f'    <script type="text/javascript" src="/pve2/js/nvkvm-pve-ui.js?ver={version}">'
+            f"</script> <!-- {MARKER} -->\n")
+    return insert_after(text, 'src="/pve2/js/pvemanagerlib.js', "<script", line, "the page template")
+
+
+def with_api(text):
+    # A missing or broken module must never stop the Proxmox API from loading.
+    line = ('eval { require PVE::API2::Nvkvm; __PACKAGE__->register_method({ subclass => "PVE::API2::Nvkvm", '
+            f"path => 'nvkvm' }}); 1 }} or warn \"{MARKER}: $@\"; # {MARKER}\n")
+    return insert_after(text, 'subclass => "PVE::API2::Qemu",', "});", line, "Nodes.pm")
 
 
 def replace(path, text):
     if path.read_text() == text:
         return
     info = path.stat()
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".nvkvm-pve-ui.")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{MARKER}.")
     try:
         with os.fdopen(fd, "w") as stream:
             stream.write(text)
@@ -48,9 +60,15 @@ def replace(path, text):
 
 if __name__ == "__main__":
     template = Path(os.environ.get("NVKVM_PVE_TEMPLATE", TEMPLATE))
+    nodes = Path(os.environ.get("NVKVM_PVE_NODES", NODES))
     if len(sys.argv) == 3 and sys.argv[1] == "--apply":
-        replace(template, with_panel(template.read_text(), sys.argv[2]))
+        # Compute both edits before writing either, so a failed anchor changes nothing.
+        page = with_panel(template.read_text(), sys.argv[2])
+        api = with_api(nodes.read_text())
+        replace(nodes, api)
+        replace(template, page)
     elif sys.argv[1:] == ["--revert"]:
-        replace(template, without_panel(template.read_text()))
+        replace(template, without_lines(template.read_text()))
+        replace(nodes, without_lines(nodes.read_text()))
     else:
         raise SystemExit("Expected --apply VERSION or --revert")

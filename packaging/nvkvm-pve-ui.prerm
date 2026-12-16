@@ -1,10 +1,10 @@
 #!/bin/sh
-# ABOUTME: Remove the nvkvm GPU panel from the Proxmox web UI before the package goes away.
-# ABOUTME: VM configs keep their nvkvm devices; only the panel is removed.
+# ABOUTME: Remove the nvkvm GPU panels and API from Proxmox before the package goes away.
+# ABOUTME: VM configs keep their nvkvm devices; only the panels and API are removed.
 set -e
 case "$1" in
 remove|deconfigure)
     /usr/bin/python3 /usr/libexec/nvkvm-pve-ui.py --revert
-    systemctl reload-or-try-restart pveproxy.service || true
+    systemctl reload-or-try-restart pvedaemon.service pveproxy.service || true
     ;;
 esac

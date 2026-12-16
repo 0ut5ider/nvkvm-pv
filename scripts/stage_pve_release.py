@@ -12,8 +12,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = "11.1.3-4+nvkvm3"
 STOCK = "11.1.3-4"
-POOL_VERSION = "1.0-7"
-UI_VERSION = "1.0-1"
+POOL_VERSION = "1.0-8"
+UI_VERSION = "1.1-1"
 HASHES = {
     TRIAL: "1860654599dc1a8ff33ccc79c3d69e625f45a8938e7cbb1c80a3d4124fc4dd5f",
     STOCK: "27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2",
@@ -56,7 +56,8 @@ Version: {POOL_VERSION}
 Architecture: all
 Maintainer: Local Proxmox trial <root@localhost>
 Depends: python3, kmod, nvidia-modprobe, pve-qemu-kvm (= {TRIAL})
-Description: Fixed 9 GiB guest pool and startup check for pve01
+Description: Guest GPU memory pool, startup check and pool status for nvkvm
+ The pool is GPU 0's memory minus a host reserve (default 1024 MiB).
  The operator enables the boot service and attaches the hook separately.
 """, [
         ("nvkvm-pve-pool.py", "usr/libexec", 0o755),
@@ -70,12 +71,14 @@ Version: {UI_VERSION}
 Architecture: all
 Maintainer: Local Proxmox trial <root@localhost>
 Depends: python3, pve-manager, nvkvm-pve-pool (= {POOL_VERSION})
-Description: GPU (nvkvm) panel in the Proxmox VM view for pve01
- The panel sets the nvkvm GPU budget in a VM's args line. A file trigger
- adds the panel again after a pve-manager upgrade replaces the page template.
+Description: GPU (nvkvm) panels and API for the Proxmox web UI
+ The VM panel sets the nvkvm GPU budget and display device in a VM's args
+ line. The node panel shows the pool and sets the host reserve. A file trigger
+ adds the panels again after a pve-manager upgrade replaces the patched files.
 """, [
         ("nvkvm-pve-ui.py", "usr/libexec", 0o755),
         ("nvkvm-pve-ui.js", "usr/share/pve-manager/js", 0o644),
+        ("Nvkvm.pm", "usr/share/perl5/PVE/API2", 0o644),
     ], [
         ("nvkvm-pve-ui.postinst", "postinst", 0o755),
         ("nvkvm-pve-ui.prerm", "prerm", 0o755),

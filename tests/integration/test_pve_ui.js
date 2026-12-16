@@ -7,11 +7,13 @@ const path = require('node:path');
 
 const NvkvmArgs = require(path.join(__dirname, '../../packaging/nvkvm-pve-ui.js'));
 
-const pve01 = '-device virtio-nvgpu-pci-non-transitional,id=nvkvm0,vram-mib=4096,'
-    + 'vram-pool=/run/nvkvm/gpu0.pool -device nvkvm-gpu,addr=7';
+const GPU = '-device virtio-nvgpu-pci-non-transitional,id=nvkvm0,vram-mib=4096,vram-pool=/run/nvkvm/gpu0.pool';
+const pve01 = `${GPU} -device nvkvm-gpu,addr=7`;
+const on = (mib, display = true) => ({ enabled: true, mib, display });
 
 test('reads the pve01 desktop VM', () => {
     assert.deepEqual(NvkvmArgs.read(pve01), { enabled: true, mib: 4096, display: true });
+    assert.deepEqual(NvkvmArgs.read(GPU), { enabled: true, mib: 4096, display: false });
 });
 
 test('reads a VM without args as off', () => {
@@ -19,19 +21,29 @@ test('reads a VM without args as off', () => {
     assert.deepEqual(NvkvmArgs.read('-cpu host'), { enabled: false, mib: null, display: false });
 });
 
+test('reads a budget larger than the current pool so the panel can show it', () => {
+    assert.equal(NvkvmArgs.read(pve01.replace('4096', '20000')).mib, 20000);
+});
+
 test('changes only the budget and keeps other words in order', () => {
     const args = `-virtfs local,path=/mnt/share ${pve01} -smbios type=0`;
-    assert.equal(NvkvmArgs.write(args, { enabled: true, mib: 2048 }),
-        args.replace('vram-mib=4096', 'vram-mib=2048'));
+    assert.equal(NvkvmArgs.write(args, on(2048), 9216), args.replace('vram-mib=4096', 'vram-mib=2048'));
+});
+
+test('turns the display device off and on without touching the GPU', () => {
+    assert.equal(NvkvmArgs.write(`-cpu host ${pve01}`, on(4096, false), 9216), `-cpu host ${GPU}`);
+    assert.equal(NvkvmArgs.write(GPU, on(4096, true), 9216), pve01);
 });
 
 test('turning the GPU off removes both nvkvm devices and nothing else', () => {
-    assert.equal(NvkvmArgs.write(`-cpu host ${pve01}`, { enabled: false }), '-cpu host');
-    assert.equal(NvkvmArgs.write(pve01, { enabled: false }), '');
+    assert.equal(NvkvmArgs.write(`-cpu host ${pve01}`, { enabled: false }, 9216), '-cpu host');
+    assert.equal(NvkvmArgs.write(pve01, { enabled: false }, 9216), '');
+    assert.equal(NvkvmArgs.write(GPU, { enabled: false }, 9216), '');
 });
 
 test('turning the GPU on writes what the pool hook accepts', () => {
-    assert.equal(NvkvmArgs.write('', { enabled: true, mib: 4096 }), pve01);
+    assert.equal(NvkvmArgs.write('', on(4096), 9216), pve01);
+    assert.equal(NvkvmArgs.write('', on(4096, false), 9216), GPU);
 });
 
 test('refuses args it cannot rewrite safely', () => {
@@ -46,40 +58,40 @@ test('refuses args it cannot rewrite safely', () => {
         `-append "quiet splash" ${pve01}`,
     ]) {
         assert.throws(() => NvkvmArgs.read(args), Error, args);
-        assert.throws(() => NvkvmArgs.write(args, { enabled: false }), Error, args);
+        assert.throws(() => NvkvmArgs.write(args, { enabled: false }, 9216), Error, args);
     }
 });
 
-test('budget must be a whole MiB count inside the pool', () => {
+test('budget must be a whole MiB count inside the pool on this host', () => {
     for (const mib of [0, -1, 9217, 1.5, '1e3', '0100', '']) {
-        assert.throws(() => NvkvmArgs.write(pve01, { enabled: true, mib }), /from 1 to 9216/, String(mib));
+        assert.throws(() => NvkvmArgs.write(pve01, on(mib), 9216), /from 1 to 9216/, String(mib));
     }
-    assert.match(NvkvmArgs.write(pve01, { enabled: true, mib: 9216 }), /vram-mib=9216,/);
+    assert.match(NvkvmArgs.write(pve01, on(9216), 9216), /vram-mib=9216,/);
+    assert.match(NvkvmArgs.write(pve01, on(20000), 23552), /vram-mib=20000,/);
 });
 
 test('config change sets args and the pool hook', () => {
-    assert.deepEqual(NvkvmArgs.configChange({}, { enabled: true, mib: 4096 }),
-        { args: pve01, hookscript: NvkvmArgs.HOOKSCRIPT });
-    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: NvkvmArgs.HOOKSCRIPT },
-        { enabled: true, mib: 4096 }), {});
-    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: NvkvmArgs.HOOKSCRIPT },
-        { enabled: false }), { delete: 'args,hookscript' });
+    const hook = NvkvmArgs.HOOKSCRIPT;
+    assert.deepEqual(NvkvmArgs.configChange({}, on(4096), 9216), { args: pve01, hookscript: hook });
+    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, on(4096), 9216), {});
+    assert.deepEqual(NvkvmArgs.configChange({ args: pve01, hookscript: hook }, { enabled: false }, 9216),
+        { delete: 'args,hookscript' });
     assert.deepEqual(NvkvmArgs.configChange({ args: `-cpu host ${pve01}`, hookscript: 'local:snippets/other.pl' },
-        { enabled: false }), { args: '-cpu host' });
+        { enabled: false }, 9216), { args: '-cpu host' });
 });
 
 test('config change refuses to replace another hookscript', () => {
-    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl' },
-        { enabled: true, mib: 1024 }), /already uses hookscript/);
+    assert.throws(() => NvkvmArgs.configChange({ hookscript: 'local:snippets/other.pl' }, on(1024), 9216),
+        /already uses hookscript/);
 });
 
-test('pool use counts other GPU VMs and names unreadable ones', () => {
+test('configured total counts other GPU VMs, running or not, and names unreadable ones', () => {
     const vms = [
-        { vmid: 999045, running: true, args: pve01 },
-        { vmid: 999046, running: false, args: pve01.replace('4096', '3072') },
-        { vmid: 999047, running: true, args: pve01.replace('4096', '2048') },
-        { vmid: 100, running: true },
-        { vmid: 9024, running: false, args: '-append "x y"' },
+        { vmid: 999045, args: pve01 },
+        { vmid: 999046, args: pve01.replace('4096', '3072') },
+        { vmid: 999047, args: pve01.replace('4096', '2048') },
+        { vmid: 100 },
+        { vmid: 9024, args: '-append "x y"' },
     ];
-    assert.deepEqual(NvkvmArgs.poolUse(vms, '999047'), { configured: 7168, running: 4096, unreadable: [9024] });
+    assert.deepEqual(NvkvmArgs.configured(vms, '999047'), { mib: 7168, unreadable: [9024] });
 });

@@ -1,7 +1,7 @@
-# ABOUTME: Prepare the tested pve01 budget before ordinary guest autostart.
+# ABOUTME: Prepare the guest GPU memory pool before ordinary guest autostart.
 # ABOUTME: Preserve the pool inode on service stop while QEMU holds leases.
 [Unit]
-Description=Prepare the 9 GiB guest GPU pool on pve01
+Description=Prepare the nvkvm guest GPU memory pool
 Before=pve-guests.service
 
 [Service]
