@@ -319,6 +319,8 @@ def main(argv):
         print(json.dumps(status(POOL, CONFIG, Path("/proc/locks").read_text())))
     elif len(argv) == 3 and argv[1] == "--set-reserve":
         write_reserve(CONFIG, argv[2], gpu_info()["total_mib"])
+    elif len(argv) == 3 and argv[1] == "--set-hookscript":
+        write_setting(CONFIG, "hookscript", argv[2])
     elif argv[1:] == ["--install-hookscript"]:
         volid = read_setting(CONFIG, "hookscript")
         install_hookscript(volid, hookscript_path(volid))
@@ -334,7 +336,8 @@ def main(argv):
                    for opt, value in zip(args, args[1:])):
                 check_modeset(MODESET)
     else:
-        raise SystemExit("Expected a systemd invocation, --status, --set-reserve MIB, --install-hookscript, "
+        raise SystemExit("Expected a systemd invocation, --status, --set-reserve MIB, --set-hookscript VOLID, "
+                         "--install-hookscript, "
                          "or VM ID and hook phase")
 
 

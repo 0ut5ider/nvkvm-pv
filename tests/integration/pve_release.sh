@@ -14,6 +14,11 @@ build "$work/one"
 (cd "$work/one" && sha256sum -c SHA256SUMS)
 cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm3_amd64.deb"
 cmp stock.deb "$work/one/rollback/pve-qemu-kvm_11.1.3-4_amd64.deb"
+cmp "$repo/packaging/nvkvm-pve" "$work/one/nvkvm-pve"
+[[ -x "$work/one/nvkvm-pve" ]]
+# The tool checks the release it ships in and refuses on a build host.
+(cd "$work/one" && python3 -c 'import runpy; m = runpy.run_path("nvkvm-pve"); from pathlib import Path; r = m["verify_bundle"](Path(".")); assert len(r["candidate"]) == 3 and len(r["rollback"]) == 1, r')
+if "$work/one/nvkvm-pve" install --dry-run; then exit 1; fi
 pkg="$work/one/candidate/nvkvm-pve-pool_1.0-10_all.deb"
 [[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, nvidia-modprobe, pve-qemu-kvm (= 11.1.3-4+nvkvm3)' ]]
 dpkg-deb -x "$pkg" "$work/tree"

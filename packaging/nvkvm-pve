@@ -1,0 +1,305 @@
+#!/usr/bin/python3
+# ABOUTME: Check, install or remove nvkvm on a Proxmox VE host from an unpacked release directory.
+# ABOUTME: Usage: ./nvkvm-pve check|install|uninstall [options]; run as root on the Proxmox host.
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import socket
+import subprocess
+import sys
+
+BUNDLE = Path(__file__).resolve().parent
+# The packaged QEMU accepts a vram-pool budget only on this driver (src/qemu/virtio_nvgpu.c).
+SUPPORTED_DRIVER = "595.91.07"
+PVE_MAJOR = "9"
+HELPER = "/usr/libexec/nvkvm-pve-pool.py"
+POOL_SERVICE = "nvkvm-pve-pool.service"
+CONFIG = Path("/etc/nvkvm/pve.conf")
+OUR_PACKAGES = ("nvkvm-pve-ui", "nvkvm-pve-pool")
+NVKVM_DEVICES = ("virtio-nvgpu-pci-non-transitional", "nvkvm-gpu")
+
+
+class Refusal(Exception):
+    """A precondition failed; nothing after the check ran."""
+
+
+def run(cmd, dry_run=False, check=True):
+    print("+ " + shlex.join(cmd))
+    if dry_run:
+        return ""
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if check and result.returncode:
+        raise Refusal(f"{shlex.join(cmd)} failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+    return result.stdout
+
+
+def query(cmd):
+    """Runs a read-only command and returns stdout, or None when it fails."""
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    return None if result.returncode else result.stdout
+
+
+def driver_version(proc_text):
+    """Returns the driver version from /proc/driver/nvidia/version (same rule as nvkvm-pve-pool.py)."""
+    match = re.search(r"Kernel Module(?: for \S+)?\s+([0-9]+\.[0-9.]+)\s", proc_text)
+    return match.group(1) if match else None
+
+
+def parse_sums(text):
+    sums = {}
+    for line in text.splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or not re.fullmatch(r"[0-9a-f]{64}", digest) or "/" not in name or ".." in name:
+            raise Refusal(f"Unexpected line in SHA256SUMS: {line!r}")
+        sums[name] = digest
+    return sums
+
+
+def verify_bundle(bundle):
+    """Returns the verified packages as {"candidate": [paths], "rollback": [paths]}."""
+    sums = parse_sums((bundle / "SHA256SUMS").read_text())
+    found = {"candidate": [], "rollback": []}
+    for name, digest in sorted(sums.items()):
+        path = bundle / name
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise Refusal(f"{name} does not match SHA256SUMS")
+        folder = name.split("/", 1)[0]
+        if folder not in found:
+            raise Refusal(f"Unexpected folder in SHA256SUMS: {name}")
+        found[folder].append(path)
+    if len(found["rollback"]) != 1 or not any("pve-qemu-kvm_" in p.name for p in found["candidate"]):
+        raise Refusal("The release needs candidate/pve-qemu-kvm, the nvkvm packages and one rollback QEMU")
+    return found
+
+
+def deb_field(path, field):
+    return subprocess.run(["dpkg-deb", "-f", str(path), field], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def installed_version(package):
+    out = query(["dpkg-query", "-W", "-f=${Status} ${Version}", package])
+    if not out or not out.startswith("install ok installed"):
+        return None
+    return out.split()[-1]
+
+
+def split_args(args):
+    text = (args or "").strip()
+    if re.search(r"[\"'\\]", text):
+        raise Refusal(f"The args line has quotes or escapes; edit it with qm set: {text}")
+    return text.split() if text else []
+
+
+def has_gpu(args):
+    words = split_args(args)
+    return any(word in ("-device", "--device") and nxt.split(",")[0] in NVKVM_DEVICES
+               for word, nxt in zip(words, words[1:]))
+
+
+def strip_gpu(args):
+    """Returns the args line without the nvkvm devices. Other words keep their order."""
+    words = split_args(args)
+    drop = set()
+    for i, (word, nxt) in enumerate(zip(words, words[1:])):
+        if word in ("-device", "--device") and nxt.split(",")[0] in NVKVM_DEVICES:
+            drop.update((i, i + 1))
+    return " ".join(w for i, w in enumerate(words) if i not in drop)
+
+
+def gpu_vm_change(config, hookscript):
+    """Returns qm set options that remove nvkvm from one VM config, or [] when it has none."""
+    options = []
+    remove = []
+    if has_gpu(config.get("args")):
+        rest = strip_gpu(config.get("args"))
+        if rest:
+            options += ["--args", rest]
+        else:
+            remove.append("args")
+    if config.get("hookscript") and config.get("hookscript") == hookscript:
+        remove.append("hookscript")
+    if remove:
+        options += ["--delete", ",".join(remove)]
+    return options
+
+
+def node_name():
+    return socket.gethostname().split(".")[0]
+
+
+def pvesh(path, **params):
+    cmd = ["pvesh", "get", path, "--output-format", "json"]
+    for key, value in params.items():
+        cmd += [f"--{key}", str(value)]
+    out = query(cmd)
+    return None if out is None else json.loads(out)
+
+
+def gpu_vms(node):
+    """Returns [(vmid, name, running, current config, next-start config)] for VMs that use nvkvm."""
+    found = []
+    for vm in pvesh(f"/nodes/{node}/qemu") or []:
+        vmid = vm["vmid"]
+        running = vm.get("status") == "running"
+        current = pvesh(f"/nodes/{node}/qemu/{vmid}/config", current=1) or {}
+        pending = pvesh(f"/nodes/{node}/qemu/{vmid}/config") or {}
+        if has_gpu(current.get("args")) or has_gpu(pending.get("args")):
+            found.append((vmid, vm.get("name", ""), running, current, pending))
+    return found
+
+
+def read_hookscript():
+    try:
+        for line in CONFIG.read_text().splitlines():
+            name, sep, value = line.strip().partition("=")
+            if sep and name.strip() == "hookscript":
+                return value.strip()
+    except FileNotFoundError:
+        pass
+    return "local:snippets/nvkvm-pve-pool.py"
+
+
+def check_host(bundle, skip_driver):
+    """Returns (packages, problems). Problems are strings; install refuses when there are any."""
+    problems = []
+    if os.geteuid() != 0:
+        problems.append("Run as root on the Proxmox host.")
+    manager = installed_version("pve-manager")
+    if not manager or manager.split(".")[0] != PVE_MAJOR:
+        problems.append(f"Proxmox VE {PVE_MAJOR}.x is required; pve-manager is {manager or 'not installed'}.")
+    packages = None
+    try:
+        packages = verify_bundle(bundle)
+    except (Refusal, OSError) as error:
+        problems.append(f"Release files: {error}")
+    if packages:
+        qemu = next(p for p in packages["candidate"] if "pve-qemu-kvm_" in p.name)
+        ours = deb_field(qemu, "Version")
+        stock = deb_field(packages["rollback"][0], "Version")
+        current = installed_version("pve-qemu-kvm")
+        if current not in (ours, stock):
+            problems.append(f"pve-qemu-kvm {current} is installed. nvkvm replaces exactly {stock} with {ours}; "
+                            "another QEMU version needs a matching nvkvm release.")
+    if not skip_driver:
+        try:
+            version = driver_version(Path("/proc/driver/nvidia/version").read_text())
+        except OSError:
+            version = None
+        if version != SUPPORTED_DRIVER:
+            problems.append(f"NVIDIA driver {SUPPORTED_DRIVER} (open kernel module) must be loaded; "
+                            f"found {version or 'no NVIDIA driver'}. Install it first, see the how-to.")
+        for tool in ("/usr/bin/nvidia-modprobe",):
+            if not Path(tool).exists():
+                problems.append(f"{tool} is missing. Install the nvidia-modprobe package of the same driver.")
+    return packages, problems
+
+
+def cmd_check(args):
+    _, problems = check_host(BUNDLE, args.skip_driver_check)
+    for problem in problems:
+        print("FAIL " + problem)
+    status = query(["pvesh", "get", f"/nodes/{node_name()}/nvkvm", "--output-format", "json"])
+    if status:
+        print("nvkvm status: " + status.strip())
+    print("PASS" if not problems else "Not ready for install.")
+    return 1 if problems else 0
+
+
+def cmd_install(args):
+    packages, problems = check_host(BUNDLE, args.skip_driver_check)
+    if problems:
+        raise Refusal("Install refused:\n  " + "\n  ".join(problems))
+    run(["dpkg", "-i", *map(str, packages["candidate"])], args.dry_run)
+    run(["apt-mark", "hold", "pve-qemu-kvm"], args.dry_run)
+    run(["/usr/bin/python3", HELPER, "--set-hookscript", args.hookscript], args.dry_run)
+    if args.reserve is not None:
+        run(["/usr/bin/python3", HELPER, "--set-reserve", str(args.reserve)], args.dry_run)
+    run(["systemctl", "daemon-reload"], args.dry_run)
+    run(["systemctl", "enable", POOL_SERVICE], args.dry_run)
+    if args.skip_driver_check:
+        print(f"Not starting {POOL_SERVICE}: it needs the NVIDIA driver.")
+    else:
+        run(["systemctl", "start", POOL_SERVICE], args.dry_run)
+    run(["/usr/bin/python3", HELPER, "--install-hookscript"], args.dry_run)
+    if not args.dry_run:
+        print(run(["pvesh", "get", f"/nodes/{node_name()}/nvkvm", "--output-format", "json"]).strip())
+    print("Installed. Running VMs keep their current QEMU until they restart. Reload the web UI with Ctrl+F5.")
+    return 0
+
+
+def cmd_uninstall(args):
+    if os.geteuid() != 0:
+        raise Refusal("Run as root on the Proxmox host.")
+    packages = verify_bundle(BUNDLE)
+    stock = packages["rollback"][0]
+    stock_version = deb_field(stock, "Version")
+    node = node_name()
+    hookscript = read_hookscript()
+    vms = gpu_vms(node)
+    running = [f"{vmid} ({name})" for vmid, name, is_running, _, _ in vms if is_running]
+    if running:
+        raise Refusal("Stop these GPU VMs first: " + ", ".join(running))
+    if vms and not args.remove_vm_gpu:
+        listed = ", ".join(f"{vmid} ({name})" for vmid, name, *_ in vms)
+        raise Refusal(f"These VMs use nvkvm: {listed}. Stock QEMU cannot start them. Rerun with "
+                      "--remove-vm-gpu to remove their GPU settings, or change them first.")
+    for vmid, _, _, _, pending in vms:
+        change = gpu_vm_change(pending, hookscript)
+        if change:
+            run(["qm", "set", str(vmid), *change], args.dry_run)
+    if query(["systemctl", "cat", POOL_SERVICE]) is not None:
+        run(["systemctl", "disable", "--now", POOL_SERVICE], args.dry_run)
+    path = query(["pvesm", "path", hookscript])
+    if path and os.path.islink(path.strip()) and os.readlink(path.strip()) == HELPER:
+        print(f"Removing the hookscript link {path.strip()}")
+        if not args.dry_run:
+            os.unlink(path.strip())
+    present = [p for p in OUR_PACKAGES if installed_version(p)]
+    if present:
+        run(["dpkg", "--purge", *present], args.dry_run)
+    run(["apt-mark", "unhold", "pve-qemu-kvm"], args.dry_run)
+    if installed_version("pve-qemu-kvm") != stock_version:
+        run(["dpkg", "-i", str(stock)], args.dry_run)
+    if CONFIG.exists():
+        print(f"Removing {CONFIG}")
+        if not args.dry_run:
+            CONFIG.unlink()
+            if not any(CONFIG.parent.iterdir()):
+                CONFIG.parent.rmdir()
+    print(f"Removed. pve-qemu-kvm is back at {stock_version}. Running VMs keep their current QEMU until "
+          "they restart.")
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="nvkvm-pve", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "install"):
+        command = sub.add_parser(name)
+        command.add_argument("--skip-driver-check", action="store_true",
+                             help="Test the package steps on a host without the NVIDIA driver.")
+    install = sub.choices["install"]
+    install.add_argument("--hookscript", default="local:snippets/nvkvm-pve-pool.py",
+                         help="Snippet volume for the GPU VM hookscript (default: %(default)s).")
+    install.add_argument("--reserve", type=int, help="GPU memory in MiB kept for the host (default 1024).")
+    install.add_argument("--dry-run", action="store_true", help="Print the steps without running them.")
+    uninstall = sub.add_parser("uninstall")
+    uninstall.add_argument("--remove-vm-gpu", action="store_true",
+                           help="Remove the nvkvm devices and hookscript from every VM that uses them.")
+    uninstall.add_argument("--dry-run", action="store_true", help="Print the steps without running them.")
+    args = parser.parse_args(argv)
+    try:
+        return {"check": cmd_check, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
+    except Refusal as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

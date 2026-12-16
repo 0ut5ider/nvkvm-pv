@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # ABOUTME: Stage the verified pve01 QEMU pair with the boot service, guest hook and UI panel.
-# ABOUTME: Build a local Debian package without enabling services or changing VMs.
+# ABOUTME: Build the local Debian packages and the nvkvm-pve tool without enabling services or changing VMs.
 import argparse
 import hashlib
 import os
@@ -108,6 +108,9 @@ def main():
             raise SystemExit(f"Package changed while staging {path}")
     build_pool(args.output / "candidate" / f"nvkvm-pve-pool_{POOL_VERSION}_all.deb")
     build_ui(args.output / "candidate" / f"nvkvm-pve-ui_{UI_VERSION}_all.deb")
+    tool = args.output / "nvkvm-pve"
+    shutil.copyfile(ROOT / "packaging" / "nvkvm-pve", tool)
+    tool.chmod(0o755)
     with (args.output / "SHA256SUMS").open("x") as sums:
         for path in sorted(args.output.glob("*/*.deb")):
             print(digest(path), path.relative_to(args.output), sep="  ", file=sums)

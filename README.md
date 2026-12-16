@@ -248,6 +248,7 @@ hardware not listed are wanted, and a **failure** is worth more than a success.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the request path and the five hard problems |
 | [SECURITY.md](SECURITY.md) | the trust model, and what is not yet a boundary |
 | [Install](docs/howto/install.md) | container, tarball, source; `/dev/kvm`; attestation |
+| [Proxmox VE](docs/howto/proxmox.md) | install on a Proxmox VE 9 host, GPU panels in the web UI, removal |
 | [Parity](docs/reference/parity.md) | every measurement behind the numbers above |
 | [Tested platforms](docs/reference/tested-platforms.md) | the full hardware matrix |
 | [FAQ](docs/faq.md) | including why not VFIO, vGPU or virtio-gpu |
