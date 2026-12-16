@@ -22,6 +22,7 @@
 
 #include <linux/ktime.h>
 #include <linux/mm.h>
+#include <linux/moduleparam.h>
 #include <linux/mman.h>
 #include <linux/sched/mm.h>   /* mmgrab/mmdrop/mmget_not_zero — audit H-9 */
 #include <linux/sizes.h>
@@ -197,6 +198,21 @@ static void nvkvm_vma_close(struct vm_area_struct *vma)
  *
  * The guest then uses remap_pfn_range to insert GPA pages into the VMA.
  */
+/*
+ * Phase C experiment: map /dev/nvidiaN mappings up to this size uncached
+ * instead of write-combining.  The host NVIDIA driver maps BAR0 register
+ * pages, including the usermode doorbell, uncached (nv-mmap.c at 595.91.07),
+ * while this module maps every nvidiaN mapping write-combining.  The
+ * hypothesis under test: write combining can let the doorbell store reach
+ * the GPU before the GPPut store it announces.  The NVENC startup failures
+ * stop with GPPut=2 and GPGet=0, which is what a lost kick would look like.  0 keeps the
+ * write-combining behaviour.  The value applies to new mappings only.
+ */
+static unsigned int nvkvm_gpu_uc_max_bytes;
+module_param_named(gpu_uc_max_bytes, nvkvm_gpu_uc_max_bytes, uint, 0644);
+MODULE_PARM_DESC(gpu_uc_max_bytes,
+		 "map /dev/nvidiaN mappings up to this size uncached (0: none)");
+
 static int nvkvm_mmap_request_isolate(struct nvkvm_fd_ctx *ctx,
 				      struct vm_area_struct *vma)
 {
@@ -248,6 +264,10 @@ static int nvkvm_mmap_request_isolate(struct nvkvm_fd_ctx *ctx,
 	 */
 	if (ctx->dev_id == NVKVM_DEV_CTL || ctx->dev_id == NVKVM_DEV_UVM)
 		vma->vm_page_prot = vm_get_page_prot(vma->vm_flags);
+	else if (ctx->dev_id >= NVKVM_DEV_GPU(0) &&
+		 ctx->dev_id <= NVKVM_DEV_GPU(15) &&
+		 vma_len <= nvkvm_gpu_uc_max_bytes)
+		vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
 	else
 		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
 
