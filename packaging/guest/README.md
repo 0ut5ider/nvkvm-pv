@@ -61,6 +61,14 @@ sudo bash verify.sh installed "$(uname -r)"
 ## Remove
 
 Stop GPU applications. In the guest run `sudo apt purge nvkvm-guest-dkms`.
+If this guest will have no GPU, check `systemctl is-enabled nvidia-persistenced`.
+An enabled NVIDIA persistence daemon fails to start without device files.
+For a dedicated guest that is retiring GPU access, run
+`sudo systemctl disable --now nvidia-persistenced` before reboot.
+Restore its previous enabled state with
+`sudo systemctl enable --now nvidia-persistenced` once a driver and GPU
+are available again.
+
 Reboot to release any loaded module. Check `dkms status` and verify
 that `/sys/module/nvkvm_guest` is absent. Removal leaves separately
 installed NVIDIA libraries and their own policies in place.
