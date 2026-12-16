@@ -538,3 +538,14 @@ is the expected number of connections. The checker verifies Wayland
 input on each seat, application state, client responses and Qwen output.
 The Xwayland fallback uses software rendering. The server and client
 scripts in each trial are for the isolated link only.
+
+For Warzone 2100 at 1080p, run
+`python3 -B rdp_game_rejoin.py "$EVIDENCE/rdp99/b99"` and repeat
+with d99. The client records the menu and banner luminance in three
+events files. The checker compares those readings with the calibrated
+CAM_1A thresholds and checks the game log for Vulkan selection, focus,
+key delivery and surface commits. The a99 startup trial and c99
+keyboard-only control should fail. The client script in each evidence
+directory uses a dedicated virtual display. Its focus click could
+activate a control on a different screen. Do not automate that click
+on a user's desktop.
