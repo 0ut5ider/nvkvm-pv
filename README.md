@@ -96,7 +96,11 @@ every VM on that GPU. Omit both properties to disable budgeting.
 
 The staged [Proxmox boot helper](packaging/nvkvm-pve-pool.service)
 uses this path and a fixed 9216 MiB budget for one 10 GiB card.
-It expects QEMU to run as root. The same Python helper can run as a
+It expects QEMU to run as root. Starting with package 1.0-2, the
+service loads nvidia_modeset and prepares /dev/nvidia-modeset for
+Vulkan presentation. It creates a missing character device (195,254)
+with mode 0600 and leaves existing nodes unchanged. The graphics hook
+checks that the device opens before QEMU starts. The helper can run as a
 Proxmox guest hook to reject a missing or wrong-sized pool, a stale
 pool path or a missing budget on the staged GPU device.
 See the [boot checks and limits](docs/investigations/guest-stability/2026-12-15-proxmox.md#preparing-the-pool-before-autostart)

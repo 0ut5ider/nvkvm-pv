@@ -9,6 +9,8 @@ Type=oneshot
 RuntimeDirectory=nvkvm
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+ExecStartPre=/usr/sbin/modprobe nvidia_modeset
+ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare-modeset
 ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py
 RemainAfterExit=yes
 

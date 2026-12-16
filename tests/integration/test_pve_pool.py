@@ -44,6 +44,38 @@ class GuestBudgetTest(unittest.TestCase):
                 check(["-device", self.device.replace("2048", mib) + "/run/nvkvm/gpu0.pool"])
 
 
+class ModesetTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.node = Path(work.name) / "modeset"
+        self.helper = runpy.run_path(str(HELPER))
+
+    def test_no_creation_without_driver(self):
+        with self.assertRaisesRegex(SystemExit, "registered"):
+            self.helper["prepare_modeset"](self.node, "195 nvidia\n")
+        self.assertFalse(self.node.exists())
+
+    def test_wrong_node_is_never_replaced(self):
+        for kind in ("file", "link", "other"):
+            node = self.node.with_name(kind)
+            if kind == "file":
+                node.touch()
+            elif kind == "link":
+                node.symlink_to("/dev/null")
+            else:
+                node = Path("/dev/null")
+            before = node.lstat()
+            with self.subTest(kind=kind), self.assertRaisesRegex(SystemExit, "195:254"):
+                self.helper["prepare_modeset"](node, "195 nvidia-modeset\n")
+            self.assertEqual(before.st_ino, node.lstat().st_ino)
+
+    def test_check_only_never_creates_a_node(self):
+        with self.assertRaisesRegex(SystemExit, "Missing"):
+            self.helper["check_modeset"](self.node)
+        self.assertFalse(self.node.exists())
+
+
 class PoolBootTest(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()

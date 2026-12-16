@@ -14,13 +14,15 @@ build "$work/one"
 (cd "$work/one" && sha256sum -c SHA256SUMS)
 cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm2_amd64.deb"
 cmp stock.deb "$work/one/rollback/pve-qemu-kvm_11.1.3-4_amd64.deb"
-pkg="$work/one/candidate/nvkvm-pve-pool_1.0-1_all.deb"
-[[ $(dpkg-deb -f "$pkg" Depends) == 'python3, pve-qemu-kvm (= 11.1.3-4+nvkvm2)' ]]
+pkg="$work/one/candidate/nvkvm-pve-pool_1.0-2_all.deb"
+[[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, pve-qemu-kvm (= 11.1.3-4+nvkvm2)' ]]
 dpkg-deb -x "$pkg" "$work/tree"
 helper="$work/tree/usr/libexec/nvkvm-pve-pool.py"
 unit="$work/tree/usr/lib/systemd/system/nvkvm-pve-pool.service"
 cmp "$repo/packaging/nvkvm-pve-pool.py" "$helper"
 cmp "$repo/packaging/nvkvm-pve-pool.service" "$unit"
+grep -Fx 'ExecStartPre=/usr/sbin/modprobe nvidia_modeset' "$unit"
+grep -Fx 'ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare-modeset' "$unit"
 grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
 mkdir "$work/runtime"
 RUNTIME_DIRECTORY="$work/runtime" "$helper"

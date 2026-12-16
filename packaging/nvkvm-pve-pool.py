@@ -11,6 +11,29 @@ from pathlib import Path
 
 BUDGET_MIB = 9216
 POOL = Path("/run/nvkvm/gpu0.pool")
+MODESET = Path("/dev/nvidia-modeset")
+MODESET_DEV = os.makedev(195, 254)
+
+
+def check_modeset(node):
+    try:
+        info = node.lstat()
+    except FileNotFoundError:
+        raise SystemExit(f"Missing {node}. Check nvkvm-pve-pool.service before starting graphics.")
+    if not stat.S_ISCHR(info.st_mode) or info.st_rdev != MODESET_DEV:
+        raise SystemExit(f"Expected character device 195:254 at {node}")
+    # A node can outlive its driver. Verify the same open QEMU needs.
+    os.close(os.open(node, os.O_RDWR | os.O_NOFOLLOW))
+
+
+def prepare_modeset(node, devices):
+    if not any(line.split() == ["195", "nvidia-modeset"] for line in devices.splitlines()):
+        raise SystemExit("NVIDIA modeset driver is not registered at major 195")
+    try:
+        os.mknod(node, stat.S_IFCHR | 0o600, MODESET_DEV)
+    except FileExistsError:
+        pass
+    check_modeset(node)
 
 
 def guest_args(vmid):
@@ -75,9 +98,15 @@ def prepare_pool(pool):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         prepare_pool(Path(os.environ["RUNTIME_DIRECTORY"]) / "gpu0.pool")
+    elif sys.argv[1:] == ["--prepare-modeset"]:
+        prepare_modeset(MODESET, Path("/proc/devices").read_text())
     elif len(sys.argv) >= 3 and sys.argv[1].isdecimal():
         if sys.argv[2] == "pre-start":
-            check_guest_args(guest_args(sys.argv[1]))
+            args = guest_args(sys.argv[1])
+            check_guest_args(args)
             check_pool(POOL)
+            if any(opt in ("-device", "--device") and value.split(",")[0] == "nvkvm-gpu"
+                   for opt, value in zip(args, args[1:])):
+                check_modeset(MODESET)
     else:
         raise SystemExit("Expected a systemd invocation or VM ID and hook phase")

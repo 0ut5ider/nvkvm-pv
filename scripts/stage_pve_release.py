@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = "11.1.3-4+nvkvm2"
 STOCK = "11.1.3-4"
-POOL_VERSION = "1.0-1"
+POOL_VERSION = "1.0-2"
 HASHES = {
     TRIAL: "699d4922dca9548f54227bfd02b22e2fad72b08590dac6586b728dcb670d153d",
     STOCK: "27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2",
@@ -33,7 +33,7 @@ def build_pool(destination):
 Version: {POOL_VERSION}
 Architecture: all
 Maintainer: Local Proxmox trial <root@localhost>
-Depends: python3, pve-qemu-kvm (= {TRIAL})
+Depends: python3, kmod, pve-qemu-kvm (= {TRIAL})
 Description: Fixed 9 GiB guest pool and startup check for pve01
  The operator enables the boot service and attaches the hook separately.
 """)
