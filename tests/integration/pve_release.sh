@@ -19,7 +19,7 @@ cmp "$repo/packaging/nvkvm-pve" "$work/one/nvkvm-pve"
 # The tool checks the release it ships in and refuses on a build host.
 (cd "$work/one" && python3 -c 'import runpy; m = runpy.run_path("nvkvm-pve"); from pathlib import Path; r = m["verify_bundle"](Path(".")); assert len(r["candidate"]) == 3 and len(r["rollback"]) == 1, r')
 if "$work/one/nvkvm-pve" install --dry-run; then exit 1; fi
-pkg="$work/one/candidate/nvkvm-pve-pool_1.0-10_all.deb"
+pkg="$work/one/candidate/nvkvm-pve-pool_1.0-11_all.deb"
 [[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, nvidia-modprobe, pve-qemu-kvm (= 11.1.3-4+nvkvm3)' ]]
 dpkg-deb -x "$pkg" "$work/tree"
 helper="$work/tree/usr/libexec/nvkvm-pve-pool.py"
@@ -35,8 +35,8 @@ grep -Fx 'ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare
 grep -Fx 'ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py' "$unit"
 # The build host has no GPU and no pool; the packaged helper still reports both as errors.
 "$helper" --status | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["host_reserve_mib"]==1024 and "pool_error" in r and "gpu_error" in r'
-ui="$work/one/candidate/nvkvm-pve-ui_1.1-5_all.deb"
-[[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-10)' ]]
+ui="$work/one/candidate/nvkvm-pve-ui_1.1-6_all.deb"
+[[ $(dpkg-deb -f "$ui" Depends) == 'python3, pve-manager, nvkvm-pve-pool (= 1.0-11)' ]]
 dpkg-deb -x "$ui" "$work/ui"
 dpkg-deb -e "$ui" "$work/ui-control"
 cmp "$repo/packaging/nvkvm-pve-ui.py" "$work/ui/usr/libexec/nvkvm-pve-ui.py"
