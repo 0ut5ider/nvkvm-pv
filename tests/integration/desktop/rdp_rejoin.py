@@ -8,12 +8,12 @@ import sys
 from generation_stream import check_answers
 
 
-def check(root, sessions, jobs=6):
+def check_sessions(root, sessions):
     def read(name):
         return (root / name).read_text()
 
     if sessions < 2 or any(read(name + ".done").strip() != "0"
-                           for name in ("trial", "peer", "server")):
+                           for name in ("trial", "server")):
         raise ValueError("missing successful reconnect")
     if "GL renderer: NVIDIA GeForce RTX 3080" not in read("weston.log"):
         raise ValueError("unexpected compositor")
@@ -70,8 +70,15 @@ def check(root, sessions, jobs=6):
               if line and "dbind-WARNING" not in line]
     if actual != app:
         raise ValueError("application state did not continue across reconnects")
+    return float(stamps[0]), float(stamps[-1])
+
+
+def check(root, sessions, jobs=6):
+    start, stop = check_sessions(root, sessions)
+    if (root / "peer.done").read_text().strip() != "0":
+        raise ValueError("inference peer failed")
     print("Qwen jobs within client span including disconnects",
-          check_answers(read("peer.log"), jobs, float(stamps[0])+1, float(stamps[-1])-1))
+          check_answers((root / "peer.log").read_text(), jobs, start+1, stop-1))
 
 
 if __name__ == "__main__":

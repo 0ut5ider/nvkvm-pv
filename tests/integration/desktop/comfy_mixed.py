@@ -59,15 +59,20 @@ def video_window(host, media):
     return frames[0][1] + media[1], frames[-1][1] + media[0]
 
 
-def check_images(root, idle, ai, left, right):
-    actual = prompts(root, 16)
+def prompt_windows(root, idle, count):
+    actual = prompts(root, count)
     require(all(actual[k][0] == row[0] for k, row in idle.items()), "changed reference pixels")
     events = re.findall(r"^(begin|end) (\d+) ([\d.]+)$", (root / "client.log").read_text(), re.M)
     require([(op, int(k)) for op, k, _ in events] ==
             [(op, k) for k in actual for op in ("begin", "end")], "missing events")
     stamps = [float(t) for _, _, t in events]
     require(all(a < b for a, b in zip(stamps, stamps[1:])), "invalid prompt times")
-    common = [k for k, a, b in zip(actual, stamps[::2], stamps[1::2])
+    return actual, list(zip(stamps[::2], stamps[1::2]))
+
+
+def check_images(root, idle, ai, left, right):
+    actual, windows = prompt_windows(root, idle, 16)
+    common = [k for k, (a, b) in zip(actual, windows)
               if k in idle and a + ai[0] > left and b + ai[1] < right]
     require(common, "no comparable prompt inside the measurement window")
     print(root.name, "matched seeds under load", common)

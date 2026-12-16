@@ -672,3 +672,22 @@ host busy ticks, cumulative CPU pressure in microseconds, then desktop,
 AI and media process ticks. The test host uses 100 ticks per second.
 The replay discards samples outside the common time window. Host busy
 cores already include time spent running the guests.
+
+### Remote input during image generation
+
+Run `python3 -B rdp_comfy.py "$EVIDENCE/input109" "$EVIDENCE/comfy104/b104"`
+with Pillow. The input109 directory contains the batch launcher and the
+exact guest scripts. Each trial uses a fresh Weston server and three
+successive FreeRDP connections. The GTK Vulkan application stays open
+across the two reconnects. The viewer alternates 15 clicks and 15 Space
+presses per connection. The baseline image directory contains the first
+12 seeds with idle peers.
+
+Use the monotonic input-to-color measurements for latency. The viewer
+also records wall time on both sides of each response. The checker
+compares those times with prompt submissions and completion polls.
+It counts an input inside a single job only if the entire response
+fits within that job after allowing for sampled clock uncertainty.
+This window includes polling and does not prove continuous GPU activity.
+The pooled p95 uses nearest rank. Individual connections share one app,
+so the events are not independent benchmark repetitions.
