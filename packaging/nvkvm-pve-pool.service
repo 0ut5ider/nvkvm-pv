@@ -9,6 +9,10 @@ Type=oneshot
 RuntimeDirectory=nvkvm
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+# QEMU opens /dev/nvidiactl, /dev/nvidia0 and the UVM nodes when a GPU guest
+# starts. After a cold boot nothing else on the host has opened the GPU yet,
+# so those nodes do not exist until this creates them.
+ExecStartPre=/usr/bin/nvidia-modprobe -c 0 -u
 ExecStartPre=/usr/sbin/modprobe nvidia_modeset
 ExecStartPre=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py --prepare-modeset
 ExecStart=/usr/bin/python3 /usr/libexec/nvkvm-pve-pool.py
