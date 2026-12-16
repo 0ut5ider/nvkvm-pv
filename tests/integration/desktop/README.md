@@ -636,3 +636,21 @@ filename, elapsed seconds through completion polling, luminance standard
 deviation and SHA-256 of decoded RGB pixels. The first job includes model
 loading. The client rejects failed jobs, unexpected dimensions, very low
 contrast and repeated pixels across seeds. Inspect subject quality separately.
+
+### ComfyUI during a GNOME benchmark and a transcode
+
+With Pillow installed, run
+`python3 -B comfy_mixed.py "$EVIDENCE/comfy104/b104" "$EVIDENCE/comfy104/mix105" "$EVIDENCE/comfy104/mix105b"`.
+The first argument is the 12-image idle reference. The two mixed runs
+contain the exact guest client, launch commands, server logs and PNGs.
+Each host/launch file records the guest boot IDs and paths used in that
+run. Check them against the current private guests before a new run.
+Use a new trial directory for each launch.
+
+The host measures guest clock offsets before and after each run in
+desktop, inference and media order. The checker uses the outer limits
+of both samples. It includes a seed in the comparison only if its whole
+client request fits within the GL benchmark and video progress reports,
+and the idle run has the same seed. The server times exclude polling.
+The GL benchmark measures a single scene. The separate presentation
+probe measures a shared memory surface on the same virtual monitor.
