@@ -8,6 +8,7 @@ from comfy_mixed import clock_bounds, prompts, prompt_windows, require
 from generation_stream import LIBRARY
 from rdp_game_rejoin import classify, responses
 from warzone_comfy import BEGIN, END, intervals, stats, submissions
+from trial_exit import require_trial_exit
 
 
 def sequence(pan):
@@ -154,7 +155,7 @@ def report(root, reference=None, single_output=False, decoder="h264_cuvid"):
         print("transport bytes / peak pending bytes / max receive gap ms", result)
         require(f"Statistics: {result[0]} bytes read, 0 seeks" in read("decode.log"),
                 "missing or incorrect decoder byte count")
-    require(read("trial.done").strip() == "0", "trial failed")
+    require_trial_exit(root)
     log = read("desktop.log")
     game = read("cube.log")
     verify_decoder(decoder, read("receiver"), read("decode.log"))

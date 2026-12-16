@@ -6,6 +6,7 @@ import re
 
 from comfy_mixed import clock_bounds, require
 from warzone_stream import check_overlap, pauses, screen_changes, verify_decoder, verify_frames
+from trial_exit import require_trial_exit
 
 
 SHA = "76f9f725f69c477f86122cf06f49e638dde53d82237f748fb48444fbeceb53d1"
@@ -31,7 +32,8 @@ def report(root, reference, mode):
         return (root / name).read_text()
 
     log = read("result.log")
-    require(read("trial.done").strip() == "0" and "Traceback" not in log, "failed playback")
+    require_trial_exit(root)
+    require("Traceback" not in log, "failed playback")
     require(SHA in read("run") and "../live.ts: OK" in log and "enp6s0" not in log,
             "unexpected source")
     require("Geometry: 1920x1080" in log and "-re -f mpegts" in read("viewer.py"),
@@ -62,9 +64,8 @@ def report(root, reference, mode):
         start = float(re.search(r"^first ([\d.]+)$", log, re.M)[1])
         end = float(re.search(r"^last ([\d.]+) ", log, re.M)[1])
         check_encoder(read("encoder/progress"), start, end, desktop, media)
-        if (root / "encoder/service.log").exists():
-            require("Result=success" in read("encoder/service.log"), "encoder service failed")
-        require(read("encoder/trial.done").strip() == "0" and "h264_nvenc" in read("encoder/encode.log"),
+        require_trial_exit(root / "encoder")
+        require("h264_nvenc" in read("encoder/encode.log"),
                 "failed NVENC peer")
     print("PASS", mode)
 

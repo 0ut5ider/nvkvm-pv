@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 import statistics
+from trial_exit import require_trial_exit
 
 
 def require(condition, reason):
@@ -31,7 +32,8 @@ def prompts(root, count):
 
     log = (root / "client.log").read_text()
     server = (root / "server.log").read_text()
-    require((root / "trial.done").read_text().strip() == "0" and "PASS" in log
+    require_trial_exit(root)
+    require("PASS" in log
             and "Device: cuda:0 NVIDIA GeForce RTX 3080" in server, "incomplete CUDA run")
     rows = re.findall(r"^(\d+) (trial_\d+_\.png) [\d.]+ [\d.]+ ([a-f0-9]{64})$", log, re.M)
     times = re.findall(r"Prompt executed in ([\d.]+) seconds", server)
@@ -97,7 +99,7 @@ def usage(host, left, right, video):
 
 def report(root, idle, peers="both"):
     host = root / "host"
-    require((host / "trial.done").read_text().strip() == "0", "host trial failed")
+    require_trial_exit(host)
     desktop, ai, media = clock_bounds(host)
     gl = (host / "desktop").read_text()
     require(re.search(r"GL_RENDERER:\s+NVIDIA GeForce RTX 3080", gl), "wrong renderer")

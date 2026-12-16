@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from trial_exit import require_trial_exit
 
 LIBRARY = "983dd55c85690c08fe5316a51cec1bc45750078c256587b76e62e84d44bdadd9"
 
@@ -12,8 +13,7 @@ def check(trial):
     def read(name):
         return (trial / name).read_text()
 
-    if read("trial.done").strip() != "0":
-        raise ValueError("incomplete trial")
+    require_trial_exit(trial)
     peer = json.loads(read("peer.log").splitlines()[1])
     if peer["status"] != "ok" or peer["extra"]["verified"] is not True:
         raise ValueError("unverified CUDA workload")

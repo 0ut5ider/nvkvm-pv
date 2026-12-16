@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from trial_exit import require_trial_exit
 
 BUILDS = {
     "base": "4323c60b20033652fe03b4e61b4f7a198a86a173a842363450e883be3b8b8227",
@@ -23,8 +24,8 @@ def check(directory):
     def read(name):
         return (directory / name).read_text()
 
-    if any(read(name).strip() != "0" for name in ("trial.done", "receiver.done")):
-        raise ValueError("incomplete transfer")
+    require_trial_exit(directory)
+    require_trial_exit(directory, "receiver.done")
     sender = read("desktop.log")
     timing = re.search(r"^(\d+\.\d+)\ncodes 0 0\n(\d+\.\d+)$", sender, re.M)
     digest = re.search(r"^([0-9a-f]{64})  local.ts$", sender, re.M)

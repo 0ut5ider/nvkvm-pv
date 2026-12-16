@@ -861,3 +861,12 @@ Reject a two-second interval without encoder frame progress even if
 FFmpeg keeps reporting and the shell writes zero to trial.done. In
 mix116 the service timed out. In mix116b a separate 79-second timeout
 applied to FFmpeg inside the service.
+
+Every checker now calls `trial_exit.require_trial_exit`. It rejects a
+nonzero marker, a service result other than success, and a `run`
+script that pipes a command without `set -o pipefail`. Without
+pipefail the marker records the status of the last command in the
+pipeline, so a failed FFmpeg can still write 0. Trials recorded before
+December 16 used `set -euC` without pipefail, so their checkers now
+fail with "pipeline without pipefail". Rerun those trials with
+`set -euCo pipefail` instead of trusting their markers.

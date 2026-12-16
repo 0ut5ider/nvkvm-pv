@@ -4,11 +4,11 @@ import json
 import re
 import sys
 from pathlib import Path
+from trial_exit import require_trial_exit
 
 
 def check_trial(directory, receiver):
-    if (directory / "trial.done").read_text().strip() != "0":
-        raise ValueError("sender failed")
+    require_trial_exit(directory)
     log = (directory / "desktop.log").read_text()
     timing = re.search(r"^(\d+\.\d+)\ncodes 0 0\n(\d+\.\d+)$", log, re.M)
     digest = re.search(r"^([a-f0-9]{64})  local.ts$", log, re.M)

@@ -5,6 +5,7 @@ import re
 import sys
 
 from capture_rates import LIBRARY, verify_transfer
+from trial_exit import require_trial_exit
 
 
 def check(trial):
@@ -12,7 +13,8 @@ def check(trial):
         return (trial / name).read_text()
 
     log = read("desktop.log")
-    if read("trial.done").strip() != "0" or LIBRARY not in log:
+    require_trial_exit(trial)
+    if LIBRARY not in log:
         raise ValueError("incomplete desktop trial")
     stage, = [line for line in log.splitlines() if line.startswith("stage ")]
     _, mode, end, duration, presented, attached, captured = stage.split()
