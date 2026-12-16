@@ -716,3 +716,29 @@ miss changes. Neither count measures physical display refresh.
 The batch log prints the number of lines containing PASS in the
 viewer log, which the game client does not emit. Use the exit markers
 and the replay for acceptance.
+
+### Trace Weston RDP refresh calls
+
+Apply `weston-rdp-paints.patch` with `git apply --unidiff-zero` to
+Weston 14.0.2. Build the RDP backend in a private tree. Set
+`WESTON_MODULE_MAP=rdp-backend.so=/absolute/path/to/rdp-backend.so`
+for the test Weston process. Confirm the module path in weston.log.
+Capture stderr in the trial's stdout file as in the game110 launcher.
+Keep each test on the isolated link. The probe assumes the 1080p
+32-bit shadow surface used here.
+
+```sh
+root="$EVIDENCE/trace111"
+python3 -B rdp_paints.py "$root/base111/base111" "$root/nsc111/nsc111"
+python3 -B rdp_paints.py --pan "$root/short111/short111"
+```
+
+Each paint row records monotonic nanoseconds before repaint, after
+rendering, before the peer refresh and after the call returns, then
+a sampled pixel hash and codec. The probe samples every eighth row
+and column in the middle 640 rows. A refresh can submit multiple
+rectangles. Call time includes encoding and the FreeRDP handoff.
+The client polls a different grayscale region. Do not compare the
+hash values across machines or treat counts as packet delivery rates.
+The pan test requires six alternating arrow presses per window and
+checks motion independently of the two fixed menu brightness probes.

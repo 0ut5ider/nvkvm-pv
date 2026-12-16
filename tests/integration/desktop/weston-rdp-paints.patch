@@ -1,0 +1,35 @@
+--- a/libweston/backend-rdp/rdp.c
++++ b/libweston/backend-rdp/rdp.c
+@@ -281,0 +282,8 @@
++static long long
++trial_now(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return timespec_to_nsec(&ts);
++}
++
+@@ -296,0 +305 @@
++	long long begin = trial_now();
+@@ -309 +318,15 @@
+-				rdp_peer_refresh_region(&transformed_damage, peer->peer);
++				long long ready = trial_now();
++                pixman_image_t *img = output->shadow_surface;
++                uint32_t *pixels = pixman_image_get_data(img);
++                int stride = pixman_image_get_stride(img) / 4;
++                uint32_t hash = 0;
++                for (int y = 220; y < 860 && y < pixman_image_get_height(img); y += 8)
++                    for (int x = 0; x < pixman_image_get_width(img); x += 8)
++                        hash = hash * 33u + pixels[y * stride + x];
++                rdpSettings *opt = peer->peer->context->settings;
++                const char *codec = freerdp_settings_get_bool(opt, FreeRDP_RemoteFxCodec) ?
++                    "rfx" : freerdp_settings_get_bool(opt, FreeRDP_NSCodec) ? "nsc" : "raw";
++                long long send = trial_now();
++                rdp_peer_refresh_region(&transformed_damage, peer->peer);
++                fprintf(stderr, "paint %lld %lld %lld %lld %u %s\n",
++                        begin, ready, send, trial_now(), hash, codec);
+@@ -1594 +1617,3 @@
+-		notify_key(peerContext->item.seat, &time,
++        if (scan_code == 9 && keyState == WL_KEYBOARD_KEY_STATE_PRESSED)
++            fprintf(stderr, "escape %lld\n", trial_now());
++        notify_key(peerContext->item.seat, &time,
