@@ -195,26 +195,28 @@ if (typeof module !== 'undefined') {
 }
 
 if (typeof Ext !== 'undefined') {
+    // Every request names its method: Ext.Ajax sends a request that has params as POST, so a read
+    // with params would become a config write.
     const NvkvmLoad = {
         // Returns the node's pool status from the nvkvm API.
-        status: async (nodename) => (await Proxmox.Async.api2({ url: `/nodes/${nodename}/nvkvm` })).result.data,
+        status: async (nodename) => (await Proxmox.Async.api2({ url: `/nodes/${nodename}/nvkvm`, method: 'GET' })).result.data,
 
         // Returns { vmid, name, running, onboot, args, nextArgs, error } for every VM on the node that
         // the user can see. args are what a running VM started with; nextArgs, with pending changes,
         // are what the VM starts with next. A VM whose config cannot be read gets an error instead.
         vms: async function (nodename) {
-            const list = (await Proxmox.Async.api2({ url: `/nodes/${nodename}/qemu` })).result.data;
+            const list = (await Proxmox.Async.api2({ url: `/nodes/${nodename}/qemu`, method: 'GET' })).result.data;
             const vms = [];
             for (const vm of list) {
                 const running = vm.status === 'running';
                 const entry = { vmid: vm.vmid, name: vm.name, running, onboot: false, error: null };
                 try {
                     const url = `/nodes/${nodename}/qemu/${vm.vmid}/config`;
-                    const next = (await Proxmox.Async.api2({ url })).result.data;
+                    const next = (await Proxmox.Async.api2({ url, method: 'GET' })).result.data;
                     entry.nextArgs = next.args;
                     entry.onboot = !!next.onboot;
                     entry.args = running
-                        ? (await Proxmox.Async.api2({ url, params: { current: 1 } })).result.data.args
+                        ? (await Proxmox.Async.api2({ url, method: 'GET', params: { current: 1 } })).result.data.args
                         : next.args;
                 } catch (response) {
                     entry.error = String(response.htmlStatus || response.message || response);
@@ -247,7 +249,7 @@ if (typeof Ext !== 'undefined') {
             const load = async function () {
                 me.setLoading(true);
                 try {
-                    const config = (await Proxmox.Async.api2({ url: `${baseUrl}/config` })).result.data;
+                    const config = (await Proxmox.Async.api2({ url: `${baseUrl}/config`, method: 'GET' })).result.data;
                     const pool = await NvkvmLoad.status(nodename);
                     const vms = await NvkvmLoad.vms(nodename);
                     const others = NvkvmArgs.configured(vms, vmid, 'nextArgs');

@@ -141,3 +141,14 @@ test('boot bookings use the args each VM starts with next, including pending cha
     assert.deepEqual(result.rows.map((row) => [row.vmid, row.mib, !!row.unreadable]),
         [[101, 4608, false], [102, 3072, false], [103, 2048, false], [104, null, true]]);
 });
+
+test('every API request names its method, so a read with params is never sent as a POST', () => {
+    // Proxmox.Utils.API2Request has no default method and Ext.Ajax turns a request with params
+    // into a POST: GET .../config with current=1 went out as a config write and failed with 400.
+    const source = require('node:fs').readFileSync(path.join(__dirname, '../../packaging/nvkvm-pve-ui.js'), 'utf8');
+    const calls = source.match(/Proxmox\.Async\.api2\(\{[\s\S]*?\}\)/g);
+    assert.ok(calls.length >= 6);
+    for (const call of calls) {
+        assert.match(call, /method: '(GET|PUT)'/, call);
+    }
+});
