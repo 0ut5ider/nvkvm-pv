@@ -1,0 +1,13 @@
+Source: nvkvm-guest
+Section: kernel
+Priority: optional
+Maintainer: NVKVM local builds <nvkvm@localhost.invalid>
+Build-Depends: debhelper-compat (= 13), dh-dkms
+Rules-Requires-Root: no
+
+Package: nvkvm-guest-dkms
+Architecture: amd64
+Depends: ${misc:Depends}, initramfs-tools, linux-headers-amd64, kmod
+Description: NVKVM shared GPU guest module for dedicated virtual machines
+ Build the module with DKMS and load it at boot. Exclude native GPU
+ drivers in the guest. Install matching NVIDIA user libraries separately.

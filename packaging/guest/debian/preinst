@@ -1,0 +1,24 @@
+#!/bin/bash
+# ABOUTME: Only install GPU driver exclusions in a dedicated NVKVM guest.
+# ABOUTME: Refuse conflicting native drivers or an earlier manual installation.
+set -eu
+case "$1" in
+    install|upgrade) ;;
+    *) exit 0 ;;
+esac
+refuse() { echo "nvkvm-guest-dkms requires $1" >&2; exit 1; }
+grep -qx 'virtio:d00000032v00001AF4' /sys/bus/virtio/devices/*/modalias 2>/dev/null ||
+    refuse "the NVKVM virtio device"
+mapfile -t cards < <(grep -l '^0x10de$' /sys/bus/pci/devices/*/vendor)
+[[ ${#cards[@]} == 1 && $(<"${cards[0]%/*}/class") == 0x030000 ]] ||
+    refuse "one emulated NVIDIA display device"
+[[ -d /lib/modules/$(uname -r)/build ]] || refuse "headers for the running kernel"
+if grep -Eq '^(nouveau|nvidia(_[^ ]+)?) ' /proc/modules; then
+    refuse "a guest without loaded native GPU drivers"
+fi
+for path in /etc/{modprobe.d,modules-load.d}/nvkvm-guest.conf /lib/modules/*/updates/nvkvm-guest.ko*; do
+    if [[ -e $path || -L $path ]]; then
+        refuse "a clean guest without $path"
+    fi
+done
+#DEBHELPER#

@@ -1,0 +1,5 @@
+nvkvm-guest (0.2.5+lab1) unstable; urgency=medium
+
+  * Build the guest module for dedicated Debian 13 trial guests.
+
+ -- NVKVM local builds <nvkvm@localhost.invalid>  Wed, 16 Dec 2026 04:00:00 -0500

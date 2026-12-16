@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# ABOUTME: Package the guest sources with their original relative include paths.
+# ABOUTME: Delegate module builds and removal to Debian's DKMS helper.
+include /usr/share/dpkg/pkg-info.mk
+
+%:
+	dh $@ --with dkms
+
+override_dh_auto_install:
+	dh_install src/abi src/common src/guest usr/src/nvkvm-guest-$(DEB_VERSION)/src/
+	dh_install debian/policy/nvkvm-guest.conf usr/lib/modprobe.d/
+	dh_install debian/boot/nvkvm-guest.conf usr/lib/modules-load.d/

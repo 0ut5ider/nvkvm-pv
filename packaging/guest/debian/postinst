@@ -1,0 +1,8 @@
+#!/bin/sh
+# ABOUTME: Refresh the boot image after the driver policy changes.
+# ABOUTME: Skip the refresh when the guest check rejects installation.
+set -e
+#DEBHELPER#
+if [ "$1" = configure ]; then
+    dpkg-trigger --no-await update-initramfs
+fi
