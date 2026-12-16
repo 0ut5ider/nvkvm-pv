@@ -1,0 +1,28 @@
+--- a/frontend/main.c
++++ b/frontend/main.c
+@@ -65,2 +65,4 @@
+ #include <libweston/backend-rdp.h>
++void *trial_sound_start(struct weston_compositor *, void *);
++void trial_sound_stop(void *);
+ #include <libweston/backend-vnc.h>
+@@ -3745,3 +3747,5 @@
+
+-	weston_rdp_backend_config_init(&config);
++	weston_rdp_backend_config_init(&config);
++	config.audio_out_setup = trial_sound_start;
++	config.audio_out_teardown = trial_sound_stop;
+
+--- a/frontend/meson.build
++++ b/frontend/meson.build
+@@ -1,2 +1,3 @@
+-srcs_weston = [
++srcs_weston = [
++	'trial-sound.c',
+-	git_version_h,
++	git_version_h,
+@@ -12,2 +13,3 @@
+-deps_weston = [
++deps_weston = [
++	dependency('freerdp-server3'),
+-	dep_libshared,
++	dep_libshared,

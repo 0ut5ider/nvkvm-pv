@@ -564,3 +564,27 @@ Run `python3 -B rdp_rejoin.py "$EVIDENCE/gtk100/d100" 3` and repeat
 for b100 and f100. The stock GTK 4 control e100 lost input after
 disconnect. See the trial directories for the client and server
 commands. Use only the isolated link and a dedicated test display.
+
+### Stereo audio over FreeRDP
+
+This test uses the isolated GTK 4 Vulkan desktop and one connected
+viewer at a time. Apply `weston-audio.patch` with `patch -F0 -p1` to
+Debian Weston 14.0.2-1. Copy `trial-sound.c` into frontend before
+building libexec_weston with FreeRDP 3.15 server headers. Use the
+guest's module directory (`--libdir=lib/x86_64-linux-gnu`) and select
+the private library with LD_LIBRARY_PATH for Weston alone.
+
+The test frontend reads playback.fifo in its private working directory.
+Create it with mode 0600 before launching Weston. Feed stereo signed
+16-bit little-endian PCM at 48 kHz from the test sink monitor. The
+frontend needs a client that accepts this format through RDPSND Wave2.
+Use only the isolated test link. Multiple viewers would compete for
+one FIFO. Do not use a shared desktop's audio source.
+
+Run `python3 -B rdp_sound.py "$EVIDENCE/audio101/h101"` and repeat with
+i101. Each trial directory contains the server, client and capture
+commands. The checker tests input recovery, renderer, CUDA answers and
+both ends of the stereo stream. It measures energy at 440 Hz on the
+left and 880 Hz on the right in 100 ms windows. It also checks for
+internal runs of at least 10 ms of digital silence across both channels.
+The first and last silence intervals are outside this gap check.
