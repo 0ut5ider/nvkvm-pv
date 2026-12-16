@@ -420,3 +420,16 @@ and cannot check image content. Each capture uses a new Mutter session.
 Use `python3 stream_gaps.py /path/to/evidence/phase-c/live80/h80[ab]`
 to check the corresponding three-guest transfers. This checker also
 compares the requested refresh rate with the Wayland presentation trace.
+
+Replay pipe81 with `python3 capture_rates.py /path/to/evidence/phase-c/pipe81/[abef]`.
+Trial c failed during encoder startup. Its dependent trial d did not run.
+These 120 Hz tests use a three-second warmup and a seven-second sample.
+The sink stage discards NV12 buffers. The pipe stage sends them through
+a 64 KiB pipe to FFmpeg with stream copy and a null output. The encode
+and large stages write H.264 transport streams with 64 KiB and 1 MiB
+pipes respectively. The preset runs use a 64 KiB pipe. In p4d2, for
+example, p4 selects the NVENC preset and d2 sets the FFmpeg encoder
+delay option to 2. All encoding runs use low latency tuning, no B frames
+and a 6 Mbit/s target. The checker compares the entire recording's
+decoded count with the final sink counter. The displayed rate uses
+only the measured window and excludes startup and drain.
