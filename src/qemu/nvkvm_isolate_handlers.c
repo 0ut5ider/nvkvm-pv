@@ -1612,6 +1612,34 @@ static bool nvkvm_fe_nr_allowed(unsigned nr)
 	return false;
 }
 
+/*
+ * Phase C experiment (x-tsg-timeslice-us): set the timeslice of a channel
+ * group the guest just allocated, from QEMU, through the guest's own
+ * isolate.  NVOS54 is 32 bytes: hClient@0, hObject@4, cmd@8, flags@12,
+ * params@16 (the stub points it at the aux blob), paramsSize@24,
+ * status@28.  cmd = _IOWR('F', NV_ESC_RM_CONTROL=0x2a, 32).
+ */
+static void nvkvm_set_tsg_timeslice(VirtIONvgpu *nv,
+				    const struct nvkvm_req_ioctl_on_isolate *req,
+				    uint32_t hClient, uint32_t hTsg,
+				    uint32_t timeslice_us)
+{
+	static int reported;
+	uint64_t value = timeslice_us;
+	uint32_t ctl[8] = { hClient, hTsg, 0xa06c0103u, 0, 0, 0, sizeof(value), 0 };
+	uint32_t nvstatus = 0;
+	uint64_t fault = 0;
+	int ret = nvkvm_isolate_ioctl(&nv->isolates, req->isolate_id, req->handle_id,
+				      0xc020462au, ctl, sizeof(ctl), &value, sizeof(value),
+				      0, &nvstatus, &fault);
+	if (reported < 8 || ret || nvstatus || ctl[7]) {
+		reported++;
+		fprintf(stderr, "nvkvm: tsg timeslice iso=%u hTsg=0x%x -> %u us "
+			"(ret=%d nvstatus=0x%x status=0x%x)\n",
+			req->isolate_id, hTsg, timeslice_us, ret, nvstatus, ctl[7]);
+	}
+}
+
 /* #76b — RM_ALLOC class allowlist (nvproxy parity, default-deny). */
 static bool nvkvm_alloc_class_allowed(uint32_t cls)
 {
@@ -4226,6 +4254,10 @@ int nvkvm_req_ioctl_on_isolate(VirtIONvgpu *nv,
 		 * REVOKEs DUP from TYPE_ALL on those for security. */
 		int is_client_obj = (hObjNew == hClient && hClass == 0x0);
 		int needs_share = !is_client_obj && hClass != 0;
+
+		uint32_t timeslice_us = __atomic_load_n(&nv->tsg_timeslice_us, __ATOMIC_RELAXED);
+		if (hClass == 0xa06c && timeslice_us && hClient && hObjNew)
+			nvkvm_set_tsg_timeslice(nv, req, hClient, hObjNew, timeslice_us);
 
 		if (needs_share && hClient && hObjNew) {
 			/* NVOS57_PARAMETERS layout (24 bytes):

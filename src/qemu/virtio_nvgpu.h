@@ -301,6 +301,16 @@ typedef struct VirtIONvgpu {
 	 * device opens + ioctls) regardless of the untrusted guest. */
 	bool                graphics;
 	uint32_t            vram_mib;
+	/*
+	 * Phase C experiment, read-write QOM property "x-tsg-timeslice-us" on
+	 * the virtio backend.  Non-zero: after each successful allocation of a
+	 * KEPLER_CHANNEL_GROUP_A (0xa06c) channel group, QEMU sets that group's
+	 * timeslice to this many microseconds with NVA06C_CTRL_CMD_SET_TIMESLICE.
+	 * RM marks that control non-privileged, so the guest can also set it.
+	 * 0 leaves the driver default.  Applies to groups allocated after a
+	 * change.  Read from isolate worker threads with __atomic_load_n.
+	 */
+	uint32_t            tsg_timeslice_us;
 	char               *vram_pool;
 	int                 vram_fd;
 	VramPool            vram;
