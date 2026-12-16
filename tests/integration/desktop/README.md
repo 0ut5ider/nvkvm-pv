@@ -691,3 +691,28 @@ fits within that job after allowing for sampled clock uncertainty.
 This window includes polling and does not prove continuous GPU activity.
 The pooled p95 uses nearest rank. Individual connections share one app,
 so the events are not independent benchmark repetitions.
+
+### Warzone 2100 with ComfyUI on a second guest
+
+Run `python3 -B warzone_comfy.py "$EVIDENCE/game110" "$EVIDENCE/comfy104/b104"`
+with Pillow. The first directory contains the batch launcher and the
+server, client and AI commands for the private guests. The second
+contains the idle reference images from ComfyUI.
+
+The test runs a 1080p Vulkan campaign over three FreeRDP connections.
+The viewer clicks to restore focus on each reconnect. Each session
+sends Escape four times. The checker verifies the keyboard events,
+focus, renderer and sustained menu changes. It measures response
+from the client key command to the first of three matching samples.
+This includes game animation and screenshot polling.
+
+Compare six play intervals per trial. Each starts one second after a
+resume key and ends 3.9 seconds after that key. Use local key times
+in each VM. The game trace counts a Wayland commit only after a new
+buffer attachment on the game surface. The viewer checks for changes
+in the middle 160 rows of a 480 by 270 grayscale screenshot using
+CRC32. A changed sample can include a partial update. Polling can
+miss changes. Neither count measures physical display refresh.
+The batch log prints the number of lines containing PASS in the
+viewer log, which the game client does not emit. Use the exit markers
+and the replay for acceptance.

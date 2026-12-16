@@ -54,11 +54,11 @@ def responses(log, schedule):
     return delays, frames[0][1], frames[-1][1]
 
 
-def check(root):
+def check_game(root, schedules=None):
     def read(name):
         return (root / name).read_text()
 
-    if any(read(name + ".done").strip() != "0" for name in ("server", "trial", "peer")):
+    if any(read(name + ".done").strip() != "0" for name in ("server", "trial")):
         raise ValueError("incomplete run")
     game = read("game.log")
     if (game.count("Picking device:") != 1 or "Picking device: NVIDIA GeForce RTX 3080" not in game
@@ -73,6 +73,10 @@ def check(root):
         raise ValueError("expected three distinct seats")
     use_click = "xdotool mousemove 950 530 click 1" in read("run")
     early = "schedule = [7,9,11,13]" in read("measure.py")
+    if schedules is None:
+        first = [7, 9, 11, 13] if early else [11, 13, 15, 17]
+        schedules = [first, [2, 4, 6, 8], [2, 4, 6, 8]]
+    results = []
     end = 0
     for i, seat in enumerate(seats[2::2], 1):
         keys = re.findall(r"wl_keyboard#\d+\.key\(\d+, \d+, 1, ([01])\)", seat)
@@ -85,18 +89,23 @@ def check(root):
         attach = f"wl_surface#{surface}.attach(wl_buffer"
         if attach not in tail or f"wl_surface#{surface}.commit(" not in tail.split(attach, 1)[1]:
             raise ValueError("game stopped rendering")
-        schedule = [2, 4, 6, 8]
-        if i == 1:
-            schedule = [7, 9, 11, 13] if early else [11, 13, 15, 17]
-        delays, begin, finish = responses(read(f"events{i}.tsv"), schedule)
+        delays, begin, finish = responses(read(f"events{i}.tsv"), schedules[i-1])
         if begin <= end or finish <= begin:
             raise ValueError("overlapping sessions")
         if i == 1:
             start = begin
         end = finish
+        results.extend(delays)
         print(i, "menu ms", delays)
+    return start, end, results
+
+
+def check(root):
+    start, end, _ = check_game(root)
+    if (root / "peer.done").read_text().strip() != "0":
+        raise ValueError("CUDA peer failed")
     print("CUDA jobs within sample span including disconnects",
-          check_answers(read("peer.log"), 8, start+1, end-1))
+          check_answers((root / "peer.log").read_text(), 8, start+1, end-1))
 
 
 if __name__ == "__main__":
