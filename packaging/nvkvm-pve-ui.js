@@ -193,6 +193,7 @@ if (typeof Ext !== 'undefined') {
                     loaded = { config, gpu, use, problem };
                     me.down('#enabled').setValue(gpu.enabled);
                     me.down('#mib').setValue(gpu.mib || 1024);
+                    me.down('#mib').setDisabled(!gpu.enabled);
                     me.down('#pool').setValue(Ext.String.format(
                         gettext('{0} MiB pool. Other VMs: {1} MiB configured, {2} MiB held by running VMs.'),
                         NvkvmArgs.BUDGET_MIB, use.configured, use.running));
