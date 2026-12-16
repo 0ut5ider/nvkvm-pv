@@ -60,6 +60,21 @@ system settings. They keep captures and logs on disk.
   and sends 30 spaces. Keep other windows off this display. The script
   saves unexpected.png on timeout. Verify 30 key events in the guest
   log. Times include key injection and screen capture on the client.
+* For a motion test, run `bash /path/to/rdp-motion.sh` from an empty
+  private directory as a normal user in the guest. Install Weston,
+  OpenSSL, iproute2 and vkcube. Keep the generated key private.
+  Forward the loopback listener on port 3393 to the client. Pin the
+  certificate digest from `finger` in FreeRDP on the dedicated display
+  above. Use TLS and the clipboard channel. Leave the pointer still.
+  Run `python3 rdp_motion.py` in an empty client directory with Pillow.
+  When `ready` appears, record client Unix seconds with `date +%s.%N`
+  immediately before creating the guest file `launch`. Start 17 seconds
+  of compute on both peers at second 15. Check the guest pause times
+  and peer logs against the sampling windows before interpreting
+  `python3 rdp_motion_report.py "$timestamp" changes.tsv`. The report
+  counts samples with at least 100 pixels changing by eight or more
+  grayscale levels below the top 80 rows. Multiple frames between
+  samples can count as one change. Partial updates can count separately.
 * Build the native OpenGL control with libegl-dev and libgl-dev using
   `cc -O2 -Wall -Wextra -Werror gl_pixels.c -o gl_pixels -lEGL -lGL`.
   Run `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json ./gl_pixels`
