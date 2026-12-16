@@ -12,10 +12,10 @@ build() {
 }
 build "$work/one"
 (cd "$work/one" && sha256sum -c SHA256SUMS)
-cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm2_amd64.deb"
+cmp trial.deb "$work/one/candidate/pve-qemu-kvm_11.1.3-4+nvkvm3_amd64.deb"
 cmp stock.deb "$work/one/rollback/pve-qemu-kvm_11.1.3-4_amd64.deb"
-pkg="$work/one/candidate/nvkvm-pve-pool_1.0-2_all.deb"
-[[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, pve-qemu-kvm (= 11.1.3-4+nvkvm2)' ]]
+pkg="$work/one/candidate/nvkvm-pve-pool_1.0-3_all.deb"
+[[ $(dpkg-deb -f "$pkg" Depends) == 'python3, kmod, pve-qemu-kvm (= 11.1.3-4+nvkvm3)' ]]
 dpkg-deb -x "$pkg" "$work/tree"
 helper="$work/tree/usr/libexec/nvkvm-pve-pool.py"
 unit="$work/tree/usr/lib/systemd/system/nvkvm-pve-pool.service"
