@@ -346,3 +346,10 @@ these runs the byte count is derived from complete frame records.
 Other desktop changes can affect the hashes. Use the submission
 samples as a separate check. Do not load this fixture in a login
 session or install it system-wide.
+
+To isolate commit timing, keep FIFO active and compare
+`TEST_FIFO=on` with `TEST_FIFO=no-timing`. Both runs must record FIFO
+barrier requests. Only the on run must record commit timestamps.
+The off arm above can suppress both requests, so it cannot isolate
+the effect of FIFO barriers. These checks target the NVIDIA guest
+with GNOME 48.7 and require both protocols in the default session.

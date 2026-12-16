@@ -7,7 +7,7 @@ set -euo pipefail
 case ${1:-} in 1|2) mode=$1;; *) exit 2;; esac
 source_dir=$(cd "$(dirname "$0")" && pwd)
 case ${TEST_FIFO:-} in
-    on|off) [[ $mode == 2 ]] || exit 2;;
+    on|off|no-timing) [[ $mode == 2 ]] || exit 2;;
     '') ;;
     *) exit 2;;
 esac
@@ -150,11 +150,14 @@ if [[ -n ${TEST_FIFO:-} ]]; then
     advertised=$(grep -c 'global(.*"wp_fifo_manager_v1"' cube.log || test $? = 1)
     barriers=$(grep -c 'wp_fifo.*set_barrier' cube.log || test $? = 1)
     echo "advertised $advertised barriers $barriers"
-    if [[ $TEST_FIFO == on ]]; then
-        (( advertised > 0 && barriers > 0 ))
-    else
-        (( advertised == 0 && barriers == 0 ))
-    fi
+    timing=$(grep -c 'global(.*"wp_commit_timing_manager_v1"' cube.log || test $? = 1)
+    targets=$(grep -c 'wp_commit_timer_v1.*set_timestamp' cube.log || test $? = 1)
+    echo "timing $timing targets $targets"
+    case $TEST_FIFO in
+        on) (( advertised > 0 && barriers > 0 && timing > 0 && targets > 0 ));;
+        no-timing) (( advertised > 0 && barriers > 0 && timing == 0 && targets == 0 ));;
+        off) (( advertised == 0 && barriers == 0 && targets == 0 ));;
+    esac
 fi
 kill "$cube"
 wait "$cube" || true

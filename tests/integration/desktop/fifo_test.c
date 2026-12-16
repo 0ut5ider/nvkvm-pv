@@ -1,4 +1,4 @@
-// ABOUTME: Vary FIFO protocol availability in a private headless Mutter test.
+// ABOUTME: Vary FIFO or commit timing in a private headless Mutter test.
 // ABOUTME: Preserve the compositor's normal global lifetime in both test arms.
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -17,8 +17,12 @@ struct wl_global *wl_global_create(struct wl_display *display,
         abort();
     struct wl_global *global = create(display, interface, version, data, bind);
     const char *mode = getenv("TEST_FIFO");
-    if (global && mode && !strcmp(interface->name, "wp_fifo_manager_v1")) {
-        if (!strcmp(mode, "off"))
+    if (!global || !mode)
+        return global;
+    const char *target = !strcmp(mode, "no-timing")
+        ? "wp_commit_timing_manager_v1" : "wp_fifo_manager_v1";
+    if (!strcmp(interface->name, target)) {
+        if (!strcmp(mode, "off") || !strcmp(mode, "no-timing"))
             wl_global_remove(global);
         fprintf(stderr, "TEST_FIFO=%s\n", mode);
     }
