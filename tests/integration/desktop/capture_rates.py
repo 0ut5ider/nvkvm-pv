@@ -27,7 +27,8 @@ def check(trial):
         expected = ["idle", *order]
         window = 6
     elif sorted(order) in (["encode", "large", "pipe", "sink"],
-                           ["p1d0", "p1d2", "p4d0", "p4d2"]):
+                           ["p1d0", "p1d2", "p4d0", "p4d2"],
+                           ["live", "local", "net"]):
         expected = order
         window = 7
     else:
@@ -61,7 +62,10 @@ def check(trial):
     if modes != expected:
         raise ValueError("missing or reordered samples")
     if window == 7:
-        verify_outputs(samples, log, read("decoded"))
+        verify_outputs(samples, log, read("decode-check" if "live" in expected else "decoded"))
+    if "live" in expected:
+        verify_transfer(read, log)
+        report_cpu(log, read("sched"), expected)
     for mode in dict.fromkeys(expected):
         rows = [row for row in samples if row[0] == mode]
         seconds, presented, captured = (sum(row[i] for row in rows) for i in (1, 2, 3))
@@ -83,6 +87,47 @@ def verify_outputs(samples, log, verified):
         frames = re.search(rf"^{mode}\n[0-9a-f]{{64}}  {mode}\.ts\n(\d+) (\d+)$", verified, re.M)
         if not frames or frames[1] != total[1] or frames[2] != frames[1]:
             raise ValueError("missing or inconsistent decoded frames")
+
+
+def report_cpu(log, sched, modes):
+    rows = []
+    for line in sched.splitlines():
+        stamp, _, wait0, _, _, wait1, _ = line.split()
+        rows.append((float(stamp), int(wait0) + int(wait1)))
+    for mode in modes:
+        snapshots = [line.split() for line in log.splitlines() if line.startswith(f"cpu {mode} ")]
+        if [s[2] for s in snapshots] != ["start", "end"]:
+            raise ValueError("missing guest CPU samples")
+        start, end = snapshots
+        delta = [int(b) - int(a) for a, b in zip(start[5:13], end[5:13])]
+        busy = sum(delta[i] for i in (0, 1, 2, 5, 6)) / sum(delta)
+        # Exclude the edges because the host and guest clocks differ slightly.
+        middle = [r for r in rows if float(start[3]) + 1 <= r[0] <= float(end[3]) - 1]
+        if len(middle) < 2 or middle[-1][0] - middle[0][0] < 4.5:
+            raise ValueError("insufficient host scheduler coverage")
+        t0, w0 = middle[0]
+        t1, w1 = middle[-1]
+        wait = (w1 - w0) / (2e9 * (t1 - t0))
+        print(f"{mode} guest busy {busy:.1%} host run queue wait per vCPU {wait:.2%}")
+
+
+def verify_transfer(read, log):
+    if read("receiver.done").strip() != "0":
+        raise ValueError("receiver failed")
+    for mode, remote in (("net", "net"), ("live", "received")):
+        digest = re.search(rf"^([0-9a-f]{{64}})  {mode}\.ts$", read("decode-check"), re.M)
+        if not digest or f"{digest[1]}  {remote}.ts" not in read("receiver.log").splitlines():
+            raise ValueError("transport stream mismatch")
+    count = int(re.search(r"^total live (\d+)$", log, re.M)[1])
+    hashes = [line.split(",")[-1].strip() for line in read("decoded.md5").splitlines()
+              if line.startswith("0,")]
+    ticks = [int(line.split()[0]) for line in read("times").splitlines()]
+    if not (len(hashes) == len(set(hashes)) == len(ticks) == count and count > 1):
+        raise ValueError("inconsistent receiver counts")
+    if any(b <= a for a, b in zip(ticks, ticks[1:])):
+        raise ValueError("invalid receiver timestamps")
+    rate = (count - 1) * 1e9 / (ticks[-1] - ticks[0])
+    print(f"receiver {count} distinct frames, {rate:.2f}/s between first and last hash")
 
 
 if __name__ == "__main__":

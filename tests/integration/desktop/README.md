@@ -433,3 +433,10 @@ delay option to 2. All encoding runs use low latency tuning, no B frames
 and a 6 Mbit/s target. The checker compares the entire recording's
 decoded count with the final sink counter. The displayed rate uses
 only the measured window and excludes startup and drain.
+
+Replay sched82 with `python3 capture_rates.py /path/to/evidence/phase-c/sched82/[ab]82`.
+The checker reads decode-check for sender counts and file hashes.
+It checks both transfers and the live receiver's distinct frame count.
+The receiver rate includes buffered output and excludes startup before
+the first frame hash. The host wait estimate averages two virtual CPUs
+over the middle of each sample. Guest busy time covers the full sample.
