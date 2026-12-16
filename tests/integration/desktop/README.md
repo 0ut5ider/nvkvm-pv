@@ -479,3 +479,10 @@ and GPGet after mapping, then GPPut and GPGet before the next ioctl
 on that thread. The checker verifies the channel binding and time
 window. It reports the observed values even when encoding failed.
 Run `python3 -B -m unittest test_encoder_status` for the matching tests.
+
+Use `python3 -B encoder_status.py "$EVIDENCE"/queue91{d,m}` to compare
+queue positions with changes in the associated system page. Word
+offsets start at zero and use 32-bit units. The checker validates
+the thread and object identities, the initial zero state and the
+change counts. It reports an unchanged page as an observation.
+The media series stopped at its second encoder failure.

@@ -42,7 +42,32 @@ def queue_positions(log, cpu, dma, returned, next_entry, cmd):
     return put, get, end_put, end_get
 
 
-def inspect(trace, log, corrected, *, queue=False):
+def page_changes(log, cpu, dma):
+    """Check the second mapping independently of the reported queue positions."""
+    key = [dma[2], cpu[4], cpu[5], dma[5]]
+    records = [line.split() for line in log.splitlines()]
+    if records.count(["PAGE", *key]) != 1:
+        raise ValueError("missing or ambiguous system page")
+    snapshots = [r for r in records if r[:1] == ["WORDS"] and r[2:6] == key]
+    if [r[1] for r in snapshots] != ["map", "next"]:
+        raise ValueError("missing system page snapshots")
+    if snapshots[0][6:] != ["0", "0", "1024", "0"]:
+        raise ValueError("expected zeroed system page")
+    nonzero, changed, first, last = map(int, snapshots[1][6:])
+    if nonzero != changed or not 0 <= changed <= 1024:
+        raise ValueError("inconsistent change count")
+    if changed == 0:
+        if (first, last) != (1024, 0):
+            raise ValueError("unexpected change offsets")
+        return "unchanged"
+    if not (0 <= first <= last < 1024 and changed <= last - first + 1):
+        raise ValueError("invalid word range")
+    if changed == 1 and first != last:
+        raise ValueError("one changed word must have one offset")
+    return f"{changed} changed, words {first}..{last}"
+
+
+def inspect(trace, log, corrected, *, queue=False, page=False):
     calls = driver_calls(trace)
     commands = [c[2] for c in calls]
     tag = "RM89 " if corrected else "RM88 "
@@ -80,13 +105,17 @@ def inspect(trace, log, corrected, *, queue=False):
                 raise ValueError("different CPU object")
         if queue:
             counters = queue_positions(log, cpu, dma, calls[i-1][3], calls[i+len(other)][1], cmd)
-            yield i, cmd, counters, wait
+            if page:
+                yield i, cmd, counters, page_changes(log, cpu, dma), wait
+            else:
+                yield i, cmd, counters, wait
         else:
             yield i, cmd, wait
 
 
 def replay(path):
-    queue = path.name.startswith("queue90")
+    page = path.name.startswith("queue91")
+    queue = page or path.name.startswith("queue90")
     corrected = queue or path.name.startswith("rm89")
     groups = defaultdict(list)
     with tarfile.open(path / "raw.tgz") as archive:
@@ -106,7 +135,7 @@ def replay(path):
             if row["result"] != "pass":
                 errors.append(row["result"])
             trace = gzip.decompress(read(f"{i}.trace.gz")).decode()
-            for *key, wait in inspect(trace, log, corrected, queue=queue):
+            for *key, wait in inspect(trace, log, corrected, queue=queue, page=page):
                 groups[(row["result"], *key)].append(wait)
         if len(results) > 96 or not (len(results) == 96 or errors.count("error10") == 2 or len(errors) == 5):
             raise ValueError("incomplete series")
