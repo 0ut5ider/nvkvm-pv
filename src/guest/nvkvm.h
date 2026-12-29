@@ -306,6 +306,15 @@ struct nvkvm_fd_ctx {
 	struct nvkvm_session  *session;
 
 	/*
+	 * The first use of the fd fixes the process it belongs to; see
+	 * nvkvm_fd_ctx_bind().  bind_lock serialises that decision.  Once bound
+	 * is true, session and handle_id do not change until teardown.
+	 */
+	struct mutex           bind_lock;
+	bool                   bound;
+	unsigned int           open_flags;
+
+	/*
 	 * Lifetime refcount (G-6).  One reference for the open file; each proxy
 	 * GEM minted on this ctx (nvkvm_drm.c) takes another, because a proxy
 	 * can outlive its drm_file via a cross-file PRIME re-import yet still
@@ -498,6 +507,7 @@ static inline __u32 nvkvm_nvkms_reg_surface(void)
 /* nvkvm_main.c — shared fd-context lifecycle (also used by the DRM driver) */
 struct nvkvm_fd_ctx *nvkvm_fd_ctx_open_dev(int dev_id, unsigned int flags);
 void nvkvm_fd_ctx_close(struct nvkvm_fd_ctx *ctx);
+int  nvkvm_fd_ctx_bind(struct nvkvm_fd_ctx *ctx);
 /* G-6: take/drop a lifetime ref (proxy GEMs that outlive their drm_file). */
 void nvkvm_fd_ctx_get(struct nvkvm_fd_ctx *ctx);
 void nvkvm_fd_ctx_put(struct nvkvm_fd_ctx *ctx);

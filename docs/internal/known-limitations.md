@@ -942,6 +942,32 @@ Probe, bisection log and the host/guest tables:
 
 ---
 
+### `vulkaninfo` crashes on Fedora 44 (2026-12-29)
+
+Vulkan works on this guest. `vulkaninfo` 1.4.341 does not. The cause is in
+three steps:
+
+1. QEMU refuses the NVKMS commands that query physical displays. So
+   `vkGetPhysicalDeviceDisplayPropertiesKHR` and
+   `vkGetPhysicalDeviceDisplayPlanePropertiesKHR` return `VK_ERROR_UNKNOWN`
+   (-13). On the host they return `VK_SUCCESS`.
+2. `vulkaninfo` throws on that error and does not destroy its device.
+3. The NVIDIA driver 595.91.07 crashes when it unloads with a live device. It
+   does the same on the host without nvkvm.
+
+With both results replaced by "0 displays", `vulkaninfo` exits normally. A
+program that uses `VK_KHR_display` gets the same error. The
+`vulkaninfo` 1.3.275 in Ubuntu 24.04 does not crash.
+
+### Fds opened by a helper process — FIXED 2026-12-29 (guest 0.2.5+lab4)
+
+The Chromium GPU process gets its `/dev/nvidia*` fds from a helper process.
+Such an fd belonged to the isolate of the helper, so `RM_MAP_MEMORY` returned
+`-EBADF`. With the OpenGL backend, WebGL drew wrong pixels and the GPU process
+crashed. `--disable-gpu-sandbox` hid the fault. The guest module now attaches an
+fd to the process that first uses it (`nvkvm_fd_ctx_bind()`). Test:
+`tests/integration/brokered_open.c`.
+
 ## Numbers you should not quote
 
 - **"795 fps glmark2"** — appears in older notes with no commit citation, in a

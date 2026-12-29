@@ -270,7 +270,7 @@ __s32 guest_fd_to_handle_id(int guest_fd)
 	}
 	{
 		struct nvkvm_fd_ctx *other = f->private_data;
-		if (!other || !other->handle_id) {
+		if (!other || nvkvm_fd_ctx_bind(other) || !other->handle_id) {
 			fput(f);
 			return -EBADF;
 		}
@@ -644,7 +644,8 @@ int nvkvm_sanitize_ioctl_params(struct nvkvm_fd_ctx *ctx,
 			{
 				struct nvkvm_fd_ctx *other =
 					f->private_data;
-				p->fd = (other && other->handle_id) ?
+				p->fd = (other && !nvkvm_fd_ctx_bind(other) &&
+					 other->handle_id) ?
 					other->handle_id : (__u32)-1;
 			}
 			fput(f);
@@ -665,7 +666,8 @@ int nvkvm_sanitize_ioctl_params(struct nvkvm_fd_ctx *ctx,
 			{
 				struct nvkvm_fd_ctx *other =
 					f->private_data;
-				p->fd = (other && other->handle_id) ?
+				p->fd = (other && !nvkvm_fd_ctx_bind(other) &&
+					 other->handle_id) ?
 					other->handle_id : (__u32)-1;
 			}
 			fput(f);

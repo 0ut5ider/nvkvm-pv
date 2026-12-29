@@ -737,6 +737,8 @@ struct nvkvm_fd_ctx *nvkvm_fd_ctx_open_dev(int dev_id, unsigned int flags)
 		return ERR_PTR(-ENOMEM);
 
 	ctx->dev_id  = dev_id;
+	ctx->open_flags = flags;
+	mutex_init(&ctx->bind_lock);
 	refcount_set(&ctx->refs, 1);   /* G-6: the open file's reference */
 	ctx->session = nvkvm_session_get_or_create(current->mm, current->tgid);
 	if (IS_ERR(ctx->session)) {
@@ -770,6 +772,75 @@ err:
 	return ERR_PTR(ret);
 }
 
+/*
+ * Fix the process that a device fd belongs to, on its first use.
+ *
+ * A handle lives in the isolate of the process that opened it, and an RM call
+ * runs in the isolate of its caller.  A sandboxed program does not open the
+ * device itself: the Chromium GPU process gets each fd from a helper process
+ * over SCM_RIGHTS and then names it in RM_MAP_MEMORY, where a handle of the
+ * helper's isolate cannot be resolved (-EBADF).
+ *
+ * An fd that nobody has used carries no RM state, so the same device opened
+ * again in the caller's isolate is equivalent to it.  After the first use the
+ * fd stays where it is, because clients, mappings and events hang off it.
+ *
+ * UVM and DRM fds keep the process that opened them: UVM ties an fd to one
+ * address space, and GEM objects are created on the DRM ctx.
+ */
+int nvkvm_fd_ctx_bind(struct nvkvm_fd_ctx *ctx)
+{
+	struct nvkvm_session *session, *opener;
+	__u32 handle_id = 0, opener_handle;
+	int ret = 0;
+
+	if (smp_load_acquire(&ctx->bound))
+		return 0;
+
+	mutex_lock(&ctx->bind_lock);
+	if (ctx->bound)
+		goto unlock;
+	if (!current->mm || current->mm == ctx->session->mm ||
+	    ctx->dev_id == NVKVM_DEV_UVM ||
+	    (ctx->dev_id >= NVKVM_DEV_DRM_RD(0) &&
+	     ctx->dev_id < NVKVM_DEV_MODESET))
+		goto settled;
+
+	session = nvkvm_session_get_or_create(current->mm, current->tgid);
+	if (IS_ERR(session)) {
+		ret = PTR_ERR(session);
+		goto unlock;
+	}
+	ret = nvkvm_ensure_isolate(session);
+	if (!ret)
+		ret = nvkvm_virtio_open_nvidia_handle(ctx->dev_id,
+						      ctx->open_flags,
+						      (unsigned int)session->id,
+						      &handle_id);
+	if (ret) {
+		nvkvm_session_put(session);
+		goto unlock;
+	}
+
+	opener        = ctx->session;
+	opener_handle = ctx->handle_id;
+	/* The event registry matches on session and handle: leave it for the
+	 * swap, so that nvkvm_evt_deliver() never sees one without the other. */
+	nvkvm_evt_ctx_unregister(ctx);
+	ctx->session   = session;
+	ctx->handle_id = handle_id;
+	nvkvm_evt_ctx_register(ctx);
+
+	nvkvm_virtio_close_handle_on_isolate(opener_handle, opener->isolate_id);
+	nvkvm_virtio_close_handle(opener_handle);
+	nvkvm_session_put(opener);
+settled:
+	smp_store_release(&ctx->bound, true);
+unlock:
+	mutex_unlock(&ctx->bind_lock);
+	return ret;
+}
+
 /* Actual teardown — runs only when the last reference (open file + any proxy
  * GEMs) drops.  See the refs comment in struct nvkvm_fd_ctx. */
 static void nvkvm_fd_ctx_destroy(struct nvkvm_fd_ctx *ctx)
@@ -790,6 +861,7 @@ static void nvkvm_fd_ctx_destroy(struct nvkvm_fd_ctx *ctx)
 	/* Tear down any CPU page migrations for this fd */
 	nvkvm_cpu_pages_free(ctx);
 	mutex_destroy(&ctx->cpu_pages_lock);
+	mutex_destroy(&ctx->bind_lock);
 
 	/* Tear down any mmap regions owned by this FD */
 	nvkvm_mmap_release_fd(ctx);
@@ -1743,6 +1815,9 @@ static long nvkvm_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 	if (!ctx)
 		return -EBADF;
+	ret = nvkvm_fd_ctx_bind(ctx);
+	if (ret)
+		return ret;
 
 	/* Validate and get the expected parameter size for this ioctl */
 	param_size = nvkvm_ioctl_param_size(cmd);
@@ -3347,8 +3422,13 @@ static int nvkvm_mmap(struct file *filp, struct vm_area_struct *vma)
 {
 	struct nvkvm_fd_ctx *ctx = filp->private_data;
 
+	int ret;
+
 	if (!ctx)
 		return -EBADF;
+	ret = nvkvm_fd_ctx_bind(ctx);
+	if (ret)
+		return ret;
 
 	return nvkvm_mmap_request(ctx, vma);
 }
@@ -3361,6 +3441,8 @@ static __poll_t nvkvm_poll(struct file *filp, poll_table *wait)
 	__poll_t events;
 
 	if (!ctx)
+		return EPOLLERR;
+	if (nvkvm_fd_ctx_bind(ctx))
 		return EPOLLERR;
 
 	poll_wait(filp, &ctx->poll_wq, wait);
