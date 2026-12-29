@@ -3,6 +3,7 @@
 This page installs nvkvm on one Proxmox VE 9 host from a release
 directory, and removes it again. One host, one GPU (GPU 0). It was
 tested on pve01: Proxmox VE 9.3.1, RTX 3080, driver 595.91.07.
+It also runs on a Ryzen 5900X host with an RTX 4090 (same versions).
 
 A release directory holds `nvkvm-pve`, `SHA256SUMS`, `candidate/`
 (the nvkvm QEMU and the two nvkvm packages) and `rollback/` (the stock
@@ -19,8 +20,9 @@ Proxmox QEMU it replaces). `scripts/stage_pve_release.py` builds it.
 `nvkvm-pve` does not install drivers. Install NVIDIA 595.91.07 with
 the **open** kernel module from NVIDIA's Debian 13 local repository,
 for example `nvidia-kernel-open-dkms`, `nvidia-modprobe`,
-`libnvidia-ml1` and `firmware-nvidia-gsp`, plus the
-`proxmox-default-headers` for DKMS. Then hold the driver packages so
+`libnvidia-ml1` and `firmware-nvidia-gsp`, plus
+`proxmox-headers-$(uname -r)` for DKMS. `proxmox-default-headers` can
+bring a newer kernel with it. Then hold the driver packages so
 an upgrade cannot change the version:
 
 ```bash
@@ -31,7 +33,19 @@ cat /proc/driver/nvidia/version     # must show 595.91.07
 The nvkvm QEMU accepts a GPU memory budget only on 595.91.07. On any
 other driver, GPU VMs refuse to start with a message that says so.
 
+If the card was passed through to a VM, first remove `hostpci` from every
+VM that uses it. Remove its `vfio-pci ids=` option and any `nvidia`
+blacklist from `/etc/modprobe.d`, run `update-initramfs -u` and reboot.
+Those VMs lose the GPU. Windows guests cannot use nvkvm.
+
 ## 2. Check and install
+
+The default hookscript volume is on `local`. Allow snippets there first.
+`--content` replaces the whole list, so name the present types too:
+
+```bash
+pvesm set local --content backup,import,iso,vztmpl,snippets
+```
 
 Copy the release directory to the host and run, as root:
 
