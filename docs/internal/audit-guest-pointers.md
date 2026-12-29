@@ -968,7 +968,7 @@ equivalent reservation at all.
 
 **Evidence.** Two suites, neither needing a GPU.
 
-- `tests/unit/test_stub_window.c` (27 cases) pins the predicate and the allocator, both extracted
+- `tests/unit/test_stub_window.c` (28 cases) pins the predicate and the allocator, both extracted
   from real source at build time. Verified to fail when reverted: a naive
   `addr >= base && addr + len <= base + size` scores 23/27 (the u64-wrap and zero-length cases);
   the gate removed outright scores 12/27; the run reservations removed score 26/27 — the

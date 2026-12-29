@@ -337,13 +337,16 @@ static uint64_t win_place_locked(struct nvkvm_iso_window *w, uint64_t gva,
 		return 0;
 
 	if (contig && gva) {
+		/* Several runs can end at this guest VA: a run outlives the
+		 * buffer it was made for, and the guest reuses a freed buffer's
+		 * address.  The most recently extended one holds the chunk
+		 * just before this one; any other would split the range. */
 		struct nvkvm_win_run *r = NULL;
 		for (uint32_t i = 0; i < NVKVM_WIN_RUN_MAX; i++) {
 			if (w->run[i].used && w->run[i].gva_end == gva &&
-			    len <= w->run[i].end - w->run[i].next) {
+			    len <= w->run[i].end - w->run[i].next &&
+			    (!r || w->run[i].seq > r->seq))
 				r = &w->run[i];
-				break;
-			}
 		}
 		if (!r) {
 			/* Start a run: take a free slot, else retire the least

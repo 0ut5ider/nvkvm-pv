@@ -295,6 +295,32 @@ static void part_b(void)
 		   good, detail);
 	}
 
+	/* ── A freed buffer's address, reused by a longer one.  The first
+	 * registration is exactly one chunk; its run still ends at GVA + CHUNK
+	 * after the buffer is gone.  The second registration's first chunk ends
+	 * at the same guest VA, so two runs match its second chunk, and only
+	 * the one that holds its first chunk gives a contiguous range. ─────── */
+	win_reset(WIN_SIZE);
+	{
+		const uint64_t CHUNK = 2ULL << 20;
+		const uint64_t TAIL  = 0x90000ULL;
+		const uint64_t GVA   = 0x7fada9200000ULL;
+		uint64_t freed = win_place_locked(&W, GVA, CHUNK, true);
+		bool good = freed && live_add(freed, CHUNK);
+
+		win_release_locked(&W, freed - W.base, CHUNK);
+		live_del(freed);
+
+		uint64_t a = win_place_locked(&W, GVA, CHUNK, true);
+		uint64_t b = win_place_locked(&W, GVA + CHUNK, TAIL, true);
+		good = good && a && b && live_add(a, CHUNK) &&
+		       live_add(b, TAIL) && b == a + CHUNK;
+		snprintf(detail, sizeof detail, "chunks at 0x%llx, 0x%llx",
+			 (unsigned long long)a, (unsigned long long)b);
+		ok("a longer registration at a reused address is contiguous",
+		   good, detail);
+	}
+
 	/* ── Release and reuse.  Without this a map/unmap loop walks the bump
 	 * pointer to the end of the window and the isolate stops being able to
 	 * map anything — the same bug the sparse GPA window's free list was
