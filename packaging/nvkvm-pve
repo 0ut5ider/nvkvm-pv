@@ -95,6 +95,14 @@ def installed_version(package):
     return parse_status(query(["dpkg-query", "-W", "-f=${Status} ${Version}", package]))
 
 
+def can_replace_qemu(current, stock, ours):
+    """True for the stock build, this release's build, or an earlier nvkvm build of the same stock version."""
+    if current in (stock, ours):
+        return True
+    builds = [re.fullmatch(re.escape(stock) + r"\+nvkvm([0-9]+)", version or "") for version in (current, ours)]
+    return all(builds) and int(builds[0].group(1)) < int(builds[1].group(1))
+
+
 def split_args(args):
     text = (args or "").strip()
     if re.search(r"[\"'\\]", text):
@@ -189,8 +197,9 @@ def check_host(bundle, skip_driver):
         ours = deb_field(qemu, "Version")
         stock = deb_field(packages["rollback"][0], "Version")
         current = installed_version("pve-qemu-kvm")
-        if current not in (ours, stock):
-            problems.append(f"pve-qemu-kvm {current} is installed. nvkvm replaces exactly {stock} with {ours}; "
+        if not can_replace_qemu(current, stock, ours):
+            problems.append(f"pve-qemu-kvm {current} is installed. This release replaces {stock}, or an earlier "
+                            f"nvkvm build of it, with {ours}; "
                             "another QEMU version needs a matching nvkvm release.")
     if not skip_driver:
         try:

@@ -11,7 +11,7 @@ Proxmox QEMU it replaces). `scripts/stage_pve_release.py` builds it.
 
 | Package | What it does |
 | --- | --- |
-| `pve-qemu-kvm` `11.1.3-4+nvkvm3` | Proxmox QEMU with the nvkvm devices. It replaces stock `11.1.3-4` for every VM on the host. |
+| `pve-qemu-kvm` `11.1.3-4+nvkvm4` | Proxmox QEMU with the nvkvm devices. It replaces stock `11.1.3-4` for every VM on the host. |
 | `nvkvm-pve-pool` | Boot service for the GPU memory pool, the VM start check, `/etc/nvkvm/pve.conf`. |
 | `nvkvm-pve-ui` | "GPU (nvkvm)" panels on each node and VM in the web UI, and the API `/nodes/{node}/nvkvm`. |
 
@@ -56,8 +56,8 @@ Copy the release directory to the host and run, as root:
 ```
 
 `check` changes nothing. `install` refuses unless the host has
-Proxmox VE 9, the stock QEMU version this release replaces (or the
-nvkvm one already), and driver 595.91.07. It then:
+Proxmox VE 9, the stock QEMU version this release replaces (or this or
+an earlier nvkvm build of it), and driver 595.91.07. It then:
 
 1. verifies every package against `SHA256SUMS` and installs them;
 2. puts `pve-qemu-kvm` on apt hold, so the web UI's Upgrade button
@@ -68,7 +68,11 @@ nvkvm one already), and driver 595.91.07. It then:
 5. links the hookscript volume to `/usr/libexec/nvkvm-pve-pool.py`;
 6. prints the pool status.
 
-Running VMs keep their QEMU until they restart. Reload the web UI with
+To update a host from an earlier nvkvm release, run `check` and `install`
+from the new release directory. The host reserve stays as it is.
+
+Running VMs keep their QEMU until a full stop and start; a reboot inside
+the guest is not enough. Reload the web UI with
 Ctrl+F5 and open **pve01 → GPU (nvkvm)**: "Host checks" must say the
 driver is supported and the hookscript is installed.
 

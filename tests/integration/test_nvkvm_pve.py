@@ -52,6 +52,21 @@ class PackageStatusTest(unittest.TestCase):
                 self.assertIsNone(TOOL["parse_status"](out))
 
 
+class ReplaceableQemuTest(unittest.TestCase):
+    STOCK = "11.1.3-4"
+    OURS = "11.1.3-4+nvkvm4"
+
+    def test_stock_same_and_earlier_nvkvm_builds_can_be_replaced(self):
+        for current in (self.STOCK, self.OURS, "11.1.3-4+nvkvm3"):
+            with self.subTest(current=current):
+                self.assertTrue(TOOL["can_replace_qemu"](current, self.STOCK, self.OURS))
+
+    def test_other_versions_are_refused(self):
+        for current in ("11.1.3-4+nvkvm5", "11.1.3-3", "11.1.3-3+nvkvm3", "11.1.3-5", "11.1.3-4+nvkvm3~x", None):
+            with self.subTest(current=current):
+                self.assertFalse(TOOL["can_replace_qemu"](current, self.STOCK, self.OURS))
+
+
 class DriverTest(unittest.TestCase):
     SAMPLES = [
         ("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  595.91.07  Release Build  (root@pve01)\n",

@@ -10,12 +10,12 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIAL = "11.1.3-4+nvkvm3"
+TRIAL = "11.1.3-4+nvkvm4"
 STOCK = "11.1.3-4"
-POOL_VERSION = "1.0-11"
-UI_VERSION = "1.1-6"
+POOL_VERSION = "1.0-12"
+UI_VERSION = "1.1-7"
 HASHES = {
-    TRIAL: "1860654599dc1a8ff33ccc79c3d69e625f45a8938e7cbb1c80a3d4124fc4dd5f",
+    TRIAL: "9559421fb9136de62874f544c5c776d75da1ffcb5a9a5c7ef98e219012b26d90",
     STOCK: "27fc289c4c89ffd218841365ba0c9afeeca60803014f185fe8497217527cdbb2",
 }
 
