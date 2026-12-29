@@ -17,6 +17,7 @@
 #ifndef NVKVM_COMPAT_H
 #define NVKVM_COMPAT_H
 
+#include <linux/mm.h>
 #include <linux/version.h>
 
 /*
@@ -125,8 +126,24 @@ static inline void vma_start_write(struct vm_area_struct *vma)
  * identical.  It returns void, so that caller checks the precondition itself
  * rather than trusting a silent no-op.
  */
+/*
+ * 7.1 spells zap_vma_ptes() zap_special_vma_range(), with the same
+ * precondition.  The guard reads the version code directly: RHEL 9 and 10
+ * have zap_vma_ptes(), and NVKVM_KERNEL_LT() would answer for a newer kernel.
+ */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0)
 #define nvkvm_zap_range(vma, addr, size) \
 	zap_vma_ptes((vma), (addr), (size))
+#else
+#define nvkvm_zap_range(vma, addr, size) \
+	zap_special_vma_range((vma), (addr), (size))
+#endif
+
+/* True when a write to a private mapping would copy the page.  7.3 has no is_cow_mapping(). */
+static inline bool nvkvm_is_cow_mapping(vm_flags_t flags)
+{
+	return (flags & (VM_SHARED | VM_MAYWRITE)) == VM_MAYWRITE;
+}
 
 /*
  * struct drm_driver lost its `date` field in 6.14 (commit 9f9ec6d5b4d1); the

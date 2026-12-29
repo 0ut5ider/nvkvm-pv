@@ -1868,7 +1868,7 @@ static int nvkvm_cpu_pages_share_range(struct nvkvm_fd_ctx *ctx,
 	/* Same VMA retype the relocate path performs — see its comments above
 	 * (is_cow_mapping / VM_SHARED / vm_get_page_prot) for why. */
 	vm_flags_set(vma, VM_PFNMAP | VM_IO | VM_DONTEXPAND | VM_DONTDUMP);
-	if (is_cow_mapping(vma->vm_flags)) {
+	if (nvkvm_is_cow_mapping(vma->vm_flags)) {
 		vm_flags_clear(vma, VM_MAYWRITE);
 		cow_forced_write = true;
 	}
@@ -2443,7 +2443,7 @@ retry_mapcount:
 	 * invariant today, so this changes no behaviour -- it avoids leaving a
 	 * VMA in a shape future mm code may reasonably assume cannot exist.
 	 */
-	if (is_cow_mapping(vma->vm_flags)) {
+	if (nvkvm_is_cow_mapping(vma->vm_flags)) {
 		/*
 		 * Two constraints that look contradictory, satisfied separately.
 		 *

@@ -58,6 +58,23 @@ boot images. Boot each kernel to check the actual GPU.
 sudo bash verify.sh installed "$(uname -r)"
 ```
 
+## Fedora and Ubuntu
+
+The Debian package does not install there. Use the source tree.
+
+1. Update the guest and reboot. Install dkms, gcc, make and the headers for
+   the running kernel (`kernel-devel` or `linux-headers-generic`).
+2. Run `sudo bash packaging/guest/install-dkms.sh`. On Fedora it takes some
+   minutes, because dracut rebuilds the boot images.
+3. Install the user libraries of the host driver version from NVIDIA's `.run`
+   file with `--no-kernel-modules --no-nouveau-check`, then reboot.
+
+We tested Ubuntu 24.04 (kernel 6.8) and Fedora 44 (kernel 7.3.11) on
+2026-12-29 with an RTX 4090. CUDA, NVENC, OptiX and Docker with the NVIDIA
+container toolkit work in both. On Fedora, SELinux blocks the GPU in a
+container unless you add `--security-opt label=disable`. On Fedora 44,
+`vulkaninfo` crashes in the NVIDIA library. The cause is not known.
+
 ## Remove
 
 Stop GPU applications. In the guest run `sudo apt purge nvkvm-guest-dkms`.

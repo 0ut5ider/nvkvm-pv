@@ -32,6 +32,7 @@ kernel headers and toolchain:
 | 6.14 | — | Ubuntu 25.04 | **yes** |
 | 6.19 | — | Fedora 42 | **yes** |
 | 7.0 | — | Ubuntu 26.04 | **yes** |
+| 7.3 | — | Fedora 44 | **yes** |
 
 That covers every LTS in the range NVIDIA's driver supports, plus current
 stable. 7.0 builds in both the graphics and compute-only variants; the only
@@ -119,6 +120,10 @@ exported to modules everywhere:
 | `zap_page_range()` | removed in 6.4 |
 | `zap_page_range_single()` | exported in a **narrow window** — measured *absent* from `Module.symvers` on 6.6 and 6.19, present on 6.8 and 6.12 |
 | `zap_vma_ptes()` | exported on all seven kernels above |
+
+Kernel 7.1 renames `zap_vma_ptes()` to `zap_special_vma_range()`, with the
+same precondition. Kernel 7.3 removes `is_cow_mapping()`. `nvkvm_compat.h`
+covers both.
 
 So the driver calls `zap_vma_ptes()`. It returns `void` and does nothing at all
 unless the VMA is `VM_PFNMAP`/`VM_MIXEDMAP`, so
